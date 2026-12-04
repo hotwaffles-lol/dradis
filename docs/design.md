@@ -132,6 +132,13 @@ behind Caddy. Startup warns if `DRADIS_BASE_URL` is plain `http` on a non-localh
   `DRADIS_BASE_URL`. In `network` mode there are no cookies, so `SameSite` gives no protection
   and this is the only defence against cross-site form posts.
 
+### Base URL
+
+`DRADIS_BASE_URL` is scheme and host only. DRADIS must be served at the root of its host, not
+under a sub-path (`https://example.com/dradis`): every link and the service worker's scope
+would have to account for the prefix, which isn't worth the complexity. The value is normalised
+(lowercase, default port dropped) so it compares exactly with browsers' `Host` headers.
+
 ### Client IP and proxies
 
 Behind Caddy or `tailscale serve`, every request arrives from the proxy. `X-Forwarded-For` is

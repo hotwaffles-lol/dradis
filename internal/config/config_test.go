@@ -1,0 +1,185 @@
+package config
+
+import (
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// env builds a lookup function from a map, standing in for os.LookupEnv.
+func env(vars map[string]string) func(string) (string, bool) {
+	return func(key string) (string, bool) {
+		v, ok := vars[key]
+		return v, ok
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.ListenAddr != "127.0.0.1:8080" {
+		t.Errorf("ListenAddr = %q, want 127.0.0.1:8080", cfg.ListenAddr)
+	}
+	wantDir, err := filepath.Abs("data")
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	if cfg.DataDir != wantDir {
+		t.Errorf("DataDir = %q, want %q", cfg.DataDir, wantDir)
+	}
+	if got := cfg.BaseURL.String(); got != "http://127.0.0.1:8080" {
+		t.Errorf("BaseURL = %q, want http://127.0.0.1:8080", got)
+	}
+	if len(cfg.TrustedProxies) != 0 {
+		t.Errorf("TrustedProxies = %v, want none", cfg.TrustedProxies)
+	}
+	if w := cfg.Warnings(); len(w) != 0 {
+		t.Errorf("Warnings = %v, want none for defaults", w)
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "d")
+	cfg, err := Load(env(map[string]string{
+		envListen:         "100.64.1.2:9000",
+		envDataDir:        dataDir,
+		envBaseURL:        "https://dradis.example.ts.net",
+		envTrustedProxies: "127.0.0.1, 10.0.0.0/8,::1",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.ListenAddr != "100.64.1.2:9000" {
+		t.Errorf("ListenAddr = %q", cfg.ListenAddr)
+	}
+	if cfg.DataDir != dataDir {
+		t.Errorf("DataDir = %q, want %q", cfg.DataDir, dataDir)
+	}
+	if got := cfg.BaseURL.String(); got != "https://dradis.example.ts.net" {
+		t.Errorf("BaseURL = %q", got)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.1/32"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("::1/128"),
+	}
+	if !slices.Equal(cfg.TrustedProxies, want) {
+		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+}
+
+// An empty variable is treated as unset, so `DRADIS_LISTEN=` in a Compose file means "default".
+func TestLoadEmptyMeansDefault(t *testing.T) {
+	cfg, err := Load(env(map[string]string{envListen: "", envBaseURL: ""}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.ListenAddr != defaultListen {
+		t.Errorf("ListenAddr = %q, want default", cfg.ListenAddr)
+	}
+}
+
+func TestLoadRelativeDataDirBecomesAbsolute(t *testing.T) {
+	cfg, err := Load(env(map[string]string{envDataDir: "some/rel"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !filepath.IsAbs(cfg.DataDir) {
+		t.Errorf("DataDir = %q, want absolute", cfg.DataDir)
+	}
+}
+
+// Host checks compare against the Host header, which omits the scheme's default port.
+func TestLoadBaseURLDropsDefaultPortAndTrailingSlash(t *testing.T) {
+	tests := map[string]string{
+		"https://dradis.example:443/": "https://dradis.example",
+		"http://dradis.local:80":      "http://dradis.local",
+		"https://dradis.example:8443": "https://dradis.example:8443",
+		"HTTPS://Dradis.Example":      "https://dradis.example",
+	}
+	for input, want := range tests {
+		t.Run(input, func(t *testing.T) {
+			cfg, err := Load(env(map[string]string{envBaseURL: input}))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := cfg.BaseURL.String(); got != want {
+				t.Errorf("BaseURL = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestLoadRejects(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		key     string
+		value   string
+		wantMsg string
+	}{
+		{"listen without port", envListen, "127.0.0.1", envListen},
+		{"listen bad port", envListen, "127.0.0.1:http", envListen},
+		{"listen port zero", envListen, "127.0.0.1:0", envListen},
+		{"listen port too big", envListen, "127.0.0.1:70000", envListen},
+		{"listen hostname", envListen, "example.com:8080", envListen},
+		{"base URL not a URL", envBaseURL, "::not a url", envBaseURL},
+		{"base URL ftp", envBaseURL, "ftp://dradis.example", envBaseURL},
+		{"base URL no host", envBaseURL, "https://", envBaseURL},
+		{"base URL relative", envBaseURL, "dradis.example", envBaseURL},
+		{"base URL with path", envBaseURL, "https://example.com/dradis", envBaseURL},
+		{"base URL with query", envBaseURL, "https://example.com/?a=1", envBaseURL},
+		{"base URL with fragment", envBaseURL, "https://example.com/#x", envBaseURL},
+		{"base URL with userinfo", envBaseURL, "https://u:p@example.com", envBaseURL},
+		{"base URL bad port", envBaseURL, "https://example.com:99999", envBaseURL},
+		{"proxy not an IP", envTrustedProxies, "caddy", envTrustedProxies},
+		{"proxy bad CIDR", envTrustedProxies, "10.0.0.0/33", envTrustedProxies},
+		{"proxy empty entry", envTrustedProxies, "10.0.0.1,,10.0.0.2", envTrustedProxies},
+		{"data dir is a file", envDataDir, file, envDataDir},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(env(map[string]string{tt.key: tt.value}))
+			if err == nil {
+				t.Fatalf("Load(%s=%q) succeeded, want error", tt.key, tt.value)
+			}
+			if !strings.Contains(err.Error(), tt.wantMsg) {
+				t.Errorf("error %q doesn't name %s", err, tt.wantMsg)
+			}
+		})
+	}
+}
+
+// Offline support and passkeys need a secure context: HTTPS, or plain HTTP on localhost only.
+func TestWarningsForPlainHTTP(t *testing.T) {
+	tests := map[string]bool{
+		"http://127.0.0.1:8080":         false,
+		"http://127.5.5.5:8080":         false,
+		"http://localhost:8080":         false,
+		"http://[::1]:8080":             false,
+		"https://dradis.example":        false,
+		"http://100.64.1.2:8080":        true,
+		"http://dradis.example.ts.net":  true,
+		"http://localhost.evil.example": true,
+	}
+	for baseURL, wantWarning := range tests {
+		t.Run(baseURL, func(t *testing.T) {
+			cfg, err := Load(env(map[string]string{envBaseURL: baseURL}))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := len(cfg.Warnings()) > 0; got != wantWarning {
+				t.Errorf("warning = %v, want %v (warnings: %v)", got, wantWarning, cfg.Warnings())
+			}
+		})
+	}
+}
