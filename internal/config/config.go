@@ -163,21 +163,27 @@ func parseBaseURL(value string) (*url.URL, error) {
 		return nil, err
 	}
 
-	host := strings.ToLower(u.Hostname())
-	port := u.Port()
-	if port != "" {
+	if port := u.Port(); port != "" {
 		if err := checkPort(port); err != nil {
 			return nil, err
 		}
 	}
-	if port == "" || port == defaultPorts[u.Scheme] {
-		if strings.Contains(host, ":") { // IPv6 literal
-			host = "[" + host + "]"
-		}
-	} else {
-		host = net.JoinHostPort(host, port)
+	return &url.URL{Scheme: u.Scheme, Host: CanonicalHost(u.Scheme, u.Host), Path: path}, nil
+}
+
+// CanonicalHost normalises a host[:port] for comparison: lowercase, and without the port when
+// it is scheme's default (browsers omit it from the Host header). Anything it can't split,
+// such as a trailing colon with no port, is only lowercased, so it won't match a valid host.
+func CanonicalHost(scheme, hostport string) string {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil || port != defaultPorts[scheme] {
+		return strings.ToLower(hostport)
 	}
-	return &url.URL{Scheme: u.Scheme, Host: host, Path: path}, nil
+	host = strings.ToLower(host)
+	if strings.Contains(host, ":") { // IPv6 literal
+		return "[" + host + "]"
+	}
+	return host
 }
 
 // parseBasePath returns "" for the root, or "/a/b" with no trailing slash.

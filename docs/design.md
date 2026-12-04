@@ -125,7 +125,8 @@ behind Caddy. Startup warns if `DRADIS_BASE_URL` is plain `http` on a non-localh
 
 ### Request checks (both modes)
 
-- **Host check:** requests whose `Host` header doesn't match `DRADIS_BASE_URL` are rejected.
+- **Host check:** requests whose `Host` header doesn't match `DRADIS_BASE_URL` are rejected
+  with 421 Misdirected Request (case-insensitive; an explicit default port is accepted).
   This blocks DNS rebinding, where a hostile site points its domain at your tailnet IP or
   `127.0.0.1` and reads the page.
 - **Origin check:** state-changing requests must carry an `Origin` matching
@@ -356,6 +357,10 @@ Two supported installs, built from the same code, both documented and tested:
 |---|---|---|
 | **Docker Compose** (recommended) | Isolation, one-command upgrades, the usual self-host route | Image is the bare static binary plus CA certificates. Runs as non-root with a read-only filesystem; only the data volume is writable. Example Compose file pairs it with a Tailscale or Caddy container for HTTPS. |
 | **Single binary + systemd** | No Docker, small servers, Raspberry Pis | One file plus a sample service file. |
+
+Health checks: the `Host` check has no exemptions, so container health checks use a
+`dradis healthcheck` subcommand that requests `/healthz` with the configured host (the image
+has no `curl` anyway).
 
 Backups: `dradis backup` uses SQLite's online backup (or `VACUUM INTO`). Copying the database
 file while the server runs is not safe in WAL mode.
