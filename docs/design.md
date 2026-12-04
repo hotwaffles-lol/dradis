@@ -267,9 +267,14 @@ history.
 
 - **Request logs:** method, route pattern (`/w/{id}/data`, not the actual path), status,
   duration. Never query strings (the bookmarklet save page carries URL and title there),
-  headers or bodies.
-- **Redacting types:** tokens, session IDs and user-supplied URLs have their own Go types that
-  log as `[redacted]` via `slog.LogValuer`.
+  headers, bodies or client IPs. Non-standard methods are logged as `OTHER`, since the method
+  is client-controlled text.
+- **Redacting types** (`internal/logging`):
+  - `Secret` for tokens, session IDs and invite/setup links: redacted in slog, every `fmt`
+    verb, JSON, and even when nested in a struct printed with `fmt`. The value is only
+    available through an explicit `Reveal()`.
+  - `UserURL` for saved URLs: redacted in slog. It stays a plain string so it can be rendered
+    back to its owner, so `fmt` prints it in full; it must never go into an error message.
 - **Errors:** Go's `*url.Error` and network errors include the URL; `internal/fetch` strips it
   before an error can reach a log.
 - **Canary test:** every request flow runs with distinctive canary values; the build fails if
