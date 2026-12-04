@@ -162,6 +162,10 @@ Behind Caddy or `tailscale serve`, every request arrives from the proxy. `X-Forw
 honoured only when the direct peer is in `DRADIS_TRUSTED_PROXIES` (CIDR list, default empty);
 otherwise the peer address is the client IP. Trusting the header from anyone would let
 attackers choose their own IP. Rate limiting and audit IPs both use this one resolved value.
+When the peer is trusted, the header is read right to left, skipping trusted proxies; the first
+untrusted entry is the client, because everything to its left was written by the client. A
+malformed entry makes the whole header untrusted and the peer is used instead
+(`internal/web/clientip.go`).
 
 ### Abuse protection
 
