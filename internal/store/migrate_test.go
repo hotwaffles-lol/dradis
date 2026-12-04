@@ -188,3 +188,39 @@ func TestApplySkipsVersionRecordedConcurrently(t *testing.T) {
 		t.Fatalf("apply of already-recorded version: %v", err)
 	}
 }
+
+// Editing a migration after it has run means the database no longer matches what the file
+// says; refusing to start surfaces that instead of letting schemas drift apart silently.
+func TestMigrateRejectsEditedAppliedMigration(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	if err := s.Migrate(ctx, fstest.MapFS{"1_a.sql": file("CREATE TABLE a (x INTEGER);")}); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	edited := fstest.MapFS{"1_a.sql": file("CREATE TABLE a (x INTEGER, y TEXT);")}
+	err := s.Migrate(ctx, edited)
+	if err == nil {
+		t.Fatal("Migrate with an edited applied migration succeeded, want error")
+	}
+	if !strings.Contains(err.Error(), "1_a.sql") {
+		t.Errorf("error %q doesn't name the edited file", err)
+	}
+}
+
+func TestMigrateRecordsChecksum(t *testing.T) {
+	s, _ := openTemp(t)
+	const body = "CREATE TABLE a (x INTEGER);"
+	if err := s.Migrate(context.Background(), fstest.MapFS{"1_a.sql": file(body)}); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	var got string
+	if err := s.db.QueryRow("SELECT checksum FROM schema_migrations WHERE version = 1").Scan(&got); err != nil {
+		t.Fatalf("read checksum: %v", err)
+	}
+	// From `printf '%s' 'CREATE TABLE a (x INTEGER);' | shasum -a 256`.
+	const want = "038a26bc41bee121077edb6515a0d0d125d48b83120e525a0a93fa4112edd1f2"
+	if got != want {
+		t.Fatalf("checksum = %q, want %q", got, want)
+	}
+}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -18,6 +20,7 @@ const createMigrationsTable = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
 	version    INTEGER PRIMARY KEY,
 	file_name  TEXT NOT NULL,
+	checksum   TEXT NOT NULL, -- hex SHA-256 of the file as applied
 	applied_at TEXT NOT NULL -- UTC, RFC 3339
 )`
 
@@ -25,14 +28,16 @@ type migration struct {
 	version  int
 	fileName string
 	sql      string
+	checksum string
 }
 
 // Migrate applies, in numeric order, every migration in the root of migrations that hasn't
 // been applied yet. Each migration runs in its own transaction: a failure rolls back that
 // migration only, leaves earlier ones applied, and stops. Migrations are forward-only.
 //
-// Migrate refuses to run if a file name is invalid or if the database records a version this
-// binary doesn't have (an older binary on a newer database).
+// Migrate refuses to run if a file name is invalid, if the database records a version this
+// binary doesn't have (an older binary on a newer database), or if an applied migration's file
+// has been edited since it ran. Applied migrations must never change; add a new one instead.
 //
 // Migrations run inside a transaction, so they can't change PRAGMA foreign_keys; table rebuilds
 // that need it off aren't supported yet.
@@ -49,19 +54,24 @@ func (s *Store) Migrate(ctx context.Context, migrations fs.FS) error {
 	if err != nil {
 		return err
 	}
-	known := make(map[int]bool, len(pending))
+	byVersion := make(map[int]migration, len(pending))
 	for _, m := range pending {
-		known[m.version] = true
+		byVersion[m.version] = m
 	}
-	for v := range applied {
-		if !known[v] {
+	for v, sum := range applied {
+		m, ok := byVersion[v]
+		if !ok {
 			return fmt.Errorf("database has migration %d, which this version of DRADIS "+
 				"doesn't know; it was probably migrated by a newer version", v)
+		}
+		if sum != m.checksum {
+			return fmt.Errorf("migration %s has been edited since it was applied; "+
+				"applied migrations must not change, add a new migration instead", m.fileName)
 		}
 	}
 
 	for _, m := range pending {
-		if applied[m.version] {
+		if _, done := applied[m.version]; done {
 			continue
 		}
 		if err := s.apply(ctx, m); err != nil {
@@ -106,27 +116,42 @@ func readMigrations(migrations fs.FS) ([]migration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read migration %q: %w", name, err)
 		}
-		result = append(result, migration{version: version, fileName: name, sql: string(body)})
+		result = append(result, migration{
+			version:  version,
+			fileName: name,
+			sql:      string(body),
+			checksum: checksum(string(body)),
+		})
 	}
 
 	slices.SortFunc(result, func(a, b migration) int { return a.version - b.version })
 	return result, nil
 }
 
-func (s *Store) appliedVersions(ctx context.Context) (map[int]bool, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT version FROM schema_migrations")
+// checksum is the hex SHA-256 of a migration file's contents.
+func checksum(sql string) string {
+	sum := sha256.Sum256([]byte(sql))
+	return hex.EncodeToString(sum[:])
+}
+
+// appliedVersions maps each applied version to the checksum recorded when it ran.
+func (s *Store) appliedVersions(ctx context.Context) (map[int]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT version, checksum FROM schema_migrations")
 	if err != nil {
 		return nil, fmt.Errorf("read schema_migrations: %w", err)
 	}
 	defer rows.Close()
 
-	applied := map[int]bool{}
+	applied := map[int]string{}
 	for rows.Next() {
-		var v int
-		if err := rows.Scan(&v); err != nil {
+		var (
+			v   int
+			sum string
+		)
+		if err := rows.Scan(&v, &sum); err != nil {
 			return nil, fmt.Errorf("read schema_migrations: %w", err)
 		}
-		applied[v] = true
+		applied[v] = sum
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read schema_migrations: %w", err)
@@ -165,8 +190,9 @@ func (s *Store) apply(ctx context.Context, m migration) (err error) {
 		return fmt.Errorf("migration %s: %w", m.fileName, err)
 	}
 	_, err = tx.ExecContext(ctx,
-		"INSERT INTO schema_migrations (version, file_name, applied_at) VALUES (?, ?, ?)",
-		m.version, m.fileName, time.Now().UTC().Format(time.RFC3339),
+		"INSERT INTO schema_migrations (version, file_name, checksum, applied_at) "+
+			"VALUES (?, ?, ?, ?)",
+		m.version, m.fileName, m.checksum, time.Now().UTC().Format(time.RFC3339),
 	)
 	if err != nil {
 		return fmt.Errorf("migration %s: record: %w", m.fileName, err)

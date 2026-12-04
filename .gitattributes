@@ -1,0 +1,2 @@
+# Migration checksums are computed over file bytes, so line endings must not vary by platform.
+*.sql text eol=lf
