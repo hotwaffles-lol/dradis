@@ -179,7 +179,8 @@ func TestMigrateRejectsUnknownAppliedVersion(t *testing.T) {
 func TestApplySkipsVersionRecordedConcurrently(t *testing.T) {
 	s, _ := openTemp(t)
 	ctx := context.Background()
-	if err := s.Migrate(ctx, fstest.MapFS{"1_a.sql": file("CREATE TABLE a (x INTEGER);")}); err != nil {
+	initial := fstest.MapFS{"1_a.sql": file("CREATE TABLE a (x INTEGER);")}
+	if err := s.Migrate(ctx, initial); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
 
@@ -194,7 +195,8 @@ func TestApplySkipsVersionRecordedConcurrently(t *testing.T) {
 func TestMigrateRejectsEditedAppliedMigration(t *testing.T) {
 	s, _ := openTemp(t)
 	ctx := context.Background()
-	if err := s.Migrate(ctx, fstest.MapFS{"1_a.sql": file("CREATE TABLE a (x INTEGER);")}); err != nil {
+	initial := fstest.MapFS{"1_a.sql": file("CREATE TABLE a (x INTEGER);")}
+	if err := s.Migrate(ctx, initial); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
 
@@ -215,7 +217,8 @@ func TestMigrateRecordsChecksum(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 	var got string
-	if err := s.db.QueryRow("SELECT checksum FROM schema_migrations WHERE version = 1").Scan(&got); err != nil {
+	row := s.db.QueryRow("SELECT checksum FROM schema_migrations WHERE version = 1")
+	if err := row.Scan(&got); err != nil {
 		t.Fatalf("read checksum: %v", err)
 	}
 	// From `printf '%s' 'CREATE TABLE a (x INTEGER);' | shasum -a 256`.
