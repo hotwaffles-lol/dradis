@@ -44,6 +44,10 @@ source of truth:
 5. Every user-data lookup is scoped to its owner.
 6. IDs in URLs are unguessable (`internal/id`).
 
+Rules 1 and 2 are checked across the repo by `internal/policy` (trusted template types,
+`text/template`, JS HTML sinks, non-relative CSS URLs). If it fails, fix the code; exceptions
+need the maintainer's approval.
+
 ## How work is done
 
 - Work happens in **chunks** (listed at the end of `docs/design.md`), each with its own plan.

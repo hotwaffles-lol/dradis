@@ -7,7 +7,7 @@
 //	      Every link must use it, so DRADIS works under a sub-path (/dradis/...).
 //
 // In CSS, write url() values relative to the stylesheet (url(icons/x.svg)), never starting
-// with "/", for the same reason.
+// with "/", for the same reason. internal/policy enforces both.
 //
 // Templates must never output HTML taken from data; see docs/design.md, "Hard rules".
 package web
