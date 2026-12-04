@@ -35,6 +35,9 @@ func TestLoadDefaults(t *testing.T) {
 	if got := cfg.BaseURL.String(); got != "http://127.0.0.1:8080" {
 		t.Errorf("BaseURL = %q, want http://127.0.0.1:8080", got)
 	}
+	if cfg.BasePath != "" {
+		t.Errorf("BasePath = %q, want empty (served at the root)", cfg.BasePath)
+	}
 	if len(cfg.TrustedProxies) != 0 {
 		t.Errorf("TrustedProxies = %v, want none", cfg.TrustedProxies)
 	}
@@ -136,7 +139,11 @@ func TestLoadRejects(t *testing.T) {
 		{"base URL ftp", envBaseURL, "ftp://dradis.example", envBaseURL},
 		{"base URL no host", envBaseURL, "https://", envBaseURL},
 		{"base URL relative", envBaseURL, "dradis.example", envBaseURL},
-		{"base URL with path", envBaseURL, "https://example.com/dradis", envBaseURL},
+		{"base URL dot segment", envBaseURL, "https://example.com/a/../b", envBaseURL},
+		{"base URL single dot", envBaseURL, "https://example.com/./a", envBaseURL},
+		{"base URL empty segment", envBaseURL, "https://example.com/a//b", envBaseURL},
+		{"base URL encoded slash", envBaseURL, "https://example.com/a%2Fb", envBaseURL},
+		{"base URL space", envBaseURL, "https://example.com/a%20b", envBaseURL},
 		{"base URL with query", envBaseURL, "https://example.com/?a=1", envBaseURL},
 		{"base URL with fragment", envBaseURL, "https://example.com/#x", envBaseURL},
 		{"base URL with userinfo", envBaseURL, "https://u:p@example.com", envBaseURL},
@@ -179,6 +186,36 @@ func TestWarningsForPlainHTTP(t *testing.T) {
 			}
 			if got := len(cfg.Warnings()) > 0; got != wantWarning {
 				t.Errorf("warning = %v, want %v (warnings: %v)", got, wantWarning, cfg.Warnings())
+			}
+		})
+	}
+}
+
+func TestLoadBaseURLSubPath(t *testing.T) {
+	tests := []struct {
+		input, wantURL, wantPath string
+	}{
+		{"https://example.com/dradis", "https://example.com/dradis", "/dradis"},
+		{"https://example.com/dradis/", "https://example.com/dradis", "/dradis"},
+		{
+			"https://example.com/apps/Start-Page_1",
+			"https://example.com/apps/Start-Page_1",
+			"/apps/Start-Page_1",
+		},
+		{"https://example.com:443/dradis", "https://example.com/dradis", "/dradis"},
+		{"https://example.com/", "https://example.com", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			cfg, err := Load(env(map[string]string{envBaseURL: tt.input}))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := cfg.BaseURL.String(); got != tt.wantURL {
+				t.Errorf("BaseURL = %q, want %q", got, tt.wantURL)
+			}
+			if cfg.BasePath != tt.wantPath {
+				t.Errorf("BasePath = %q, want %q", cfg.BasePath, tt.wantPath)
 			}
 		})
 	}

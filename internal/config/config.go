@@ -6,8 +6,10 @@
 //	DRADIS_LISTEN           address to listen on, host:port (default 127.0.0.1:8080). Host is
 //	                        an IP, "localhost", or empty for all interfaces.
 //	DRADIS_DATA_DIR         where the database lives (default ./data, made absolute).
-//	DRADIS_BASE_URL         the URL people use to reach DRADIS, scheme and host only (default
-//	                        http://127.0.0.1:8080). Requests for any other host are rejected.
+//	DRADIS_BASE_URL         the URL people use to reach DRADIS (default http://127.0.0.1:8080).
+//	                        May include a sub-path (https://example.com/dradis); the reverse
+//	                        proxy must pass that path through, not strip it. Requests for any
+//	                        other host are rejected.
 //	DRADIS_TRUSTED_PROXIES  comma-separated IPs or CIDRs of reverse proxies whose
 //	                        X-Forwarded-For header is believed (default none).
 package config
@@ -21,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -42,9 +45,13 @@ type Config struct {
 	ListenAddr string
 	// DataDir is absolute. It may not exist yet; the store creates it.
 	DataDir string
-	// BaseURL is normalised to scheme://host[:port]: lowercase, no path, and no port when the
-	// port is the scheme's default, so its Host matches browsers' Host headers exactly.
-	BaseURL        *url.URL
+	// BaseURL is normalised to scheme://host[:port][/path]: lowercase scheme and host, no port
+	// when it's the scheme's default (so Host matches browsers' Host headers exactly), and no
+	// trailing slash.
+	BaseURL *url.URL
+	// BasePath is BaseURL's path: "" when served at the root of the host, otherwise e.g.
+	// "/dradis". Every route and link is under it.
+	BasePath       string
 	TrustedProxies []netip.Prefix
 }
 
@@ -69,6 +76,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	if cfg.BaseURL, err = parseBaseURL(get(envBaseURL, defaultBaseURL)); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", envBaseURL, err)
 	}
+	cfg.BasePath = cfg.BaseURL.Path
 	if cfg.TrustedProxies, err = parseProxies(get(envTrustedProxies, "")); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", envTrustedProxies, err)
 	}
@@ -129,6 +137,10 @@ func parseDataDir(value string) (string, error) {
 
 var defaultPorts = map[string]string{"http": "80", "https": "443"}
 
+// pathSegment allows URL-safe unreserved characters only (RFC 3986), so a base path never
+// needs escaping and can be concatenated into links and routes as-is.
+var pathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
 func parseBaseURL(value string) (*url.URL, error) {
 	u, err := url.Parse(value)
 	if err != nil {
@@ -143,11 +155,12 @@ func parseBaseURL(value string) (*url.URL, error) {
 	if u.User != nil {
 		return nil, errors.New("must not contain a username or password")
 	}
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		// Serving under a sub-path would need every link and the service worker scope to
-		// account for it; not supported.
-		return nil, fmt.Errorf("must be scheme and host only, without a path, query or "+
-			"fragment, got %q", value)
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, fmt.Errorf("must not contain a query or fragment, got %q", value)
+	}
+	path, err := parseBasePath(u)
+	if err != nil {
+		return nil, err
 	}
 
 	host := strings.ToLower(u.Hostname())
@@ -164,7 +177,26 @@ func parseBaseURL(value string) (*url.URL, error) {
 	} else {
 		host = net.JoinHostPort(host, port)
 	}
-	return &url.URL{Scheme: u.Scheme, Host: host}, nil
+	return &url.URL{Scheme: u.Scheme, Host: host, Path: path}, nil
+}
+
+// parseBasePath returns "" for the root, or "/a/b" with no trailing slash.
+func parseBasePath(u *url.URL) (string, error) {
+	// RawPath is set only when the path contains percent-encoding that changes its meaning.
+	if u.RawPath != "" {
+		return "", fmt.Errorf("path %q must not contain percent-encoded characters", u.RawPath)
+	}
+	trimmed := strings.TrimSuffix(u.Path, "/")
+	if trimmed == "" {
+		return "", nil
+	}
+	for _, segment := range strings.Split(strings.TrimPrefix(trimmed, "/"), "/") {
+		if segment == "." || segment == ".." || !pathSegment.MatchString(segment) {
+			return "", fmt.Errorf("path %q may only contain letters, digits and . _ ~ -, "+
+				"with no empty, . or .. segments", u.Path)
+		}
+	}
+	return trimmed, nil
 }
 
 func parseProxies(value string) ([]netip.Prefix, error) {

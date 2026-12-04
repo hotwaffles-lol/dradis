@@ -132,12 +132,28 @@ behind Caddy. Startup warns if `DRADIS_BASE_URL` is plain `http` on a non-localh
   `DRADIS_BASE_URL`. In `network` mode there are no cookies, so `SameSite` gives no protection
   and this is the only defence against cross-site form posts.
 
-### Base URL
+### Base URL and sub-paths
 
-`DRADIS_BASE_URL` is scheme and host only. DRADIS must be served at the root of its host, not
-under a sub-path (`https://example.com/dradis`): every link and the service worker's scope
-would have to account for the prefix, which isn't worth the complexity. The value is normalised
-(lowercase, default port dropped) so it compares exactly with browsers' `Host` headers.
+DRADIS can be served on its own host (`https://dradis.example.com`, recommended) or under a
+sub-path (`https://example.com/dradis`). `DRADIS_BASE_URL` holds either; it is normalised
+(lowercase scheme and host, default port dropped, no trailing slash) so its host compares
+exactly with browsers' `Host` headers, and its path becomes `BasePath`.
+
+- **The reverse proxy passes the path through unchanged**; it does not strip `/dradis`. DRADIS
+  handles the full path itself.
+- Routes are registered with the base path in each pattern rather than with
+  `http.StripPrefix`, so middleware can still read the matched route pattern for logging.
+- Every link is built with the base path (a template helper); nothing hard-codes `/static/…`.
+- The service worker's scope (chunk 2) and cookie `Path` (chunk 3) are the base path.
+- Base path segments are limited to URL-safe characters (letters, digits, `. _ ~ -`), so the
+  path never needs escaping.
+- Tests for routing, links and logging run both at the root and under a base path.
+
+**Security caveat (documented for self-hosters):** the browser's security boundary is the
+origin (scheme + host), not the path. Under a sub-path, every other app on the same host can
+make requests to DRADIS with the user's cookies and can read its offline cache, which is
+per-origin. Only use a sub-path if you trust every other app on that host; a dedicated
+subdomain is the recommended setup.
 
 ### Client IP and proxies
 
@@ -303,7 +319,7 @@ All server-side fetches go through one hardened client:
 
 ### Security defaults
 
-- Session cookies: `HttpOnly`, `Secure`, `SameSite=Lax`.
+- Session cookies: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path` = base path.
 - Host and Origin checks (above).
 - Strict CSP, no inline scripts; `Cross-Origin-Opener-Policy: same-origin`,
   `Permissions-Policy` denying unused features, `Referrer-Policy: no-referrer`.
