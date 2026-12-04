@@ -282,6 +282,10 @@ history.
     back to its owner, so `fmt` prints it in full; it must never go into an error message.
 - **Errors:** Go's `*url.Error` and network errors include the URL; `internal/fetch` strips it
   before an error can reach a log.
+- **Server internals:** `net/http`'s own error log (which quotes client addresses and panic
+  values) is replaced by one fixed message. Template render failures log only the template
+  name, because execution errors can quote page data.
+- **Format:** JSON lines on stderr, timestamps in UTC.
 - **Canary test:** every request flow runs with distinctive canary values; the build fails if
   any appears in log output or the audit table.
 

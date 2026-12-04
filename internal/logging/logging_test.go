@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const canary = "canary-7f3a9"
@@ -35,6 +36,20 @@ func TestNewWritesJSON(t *testing.T) {
 	entries := decodeLines(t, &buf)
 	if len(entries) != 1 || entries[0]["msg"] != "hello" {
 		t.Fatalf("entries = %v, want one JSON entry with msg hello", entries)
+	}
+}
+
+// Log times are UTC like every other instant in DRADIS, whatever the server's timezone.
+func TestNewLogsUTC(t *testing.T) {
+	saved := time.Local
+	time.Local = time.FixedZone("UTC+1", 3600)
+	t.Cleanup(func() { time.Local = saved })
+
+	var buf bytes.Buffer
+	New(&buf).Info("hello")
+	stamp, ok := decodeLines(t, &buf)[0]["time"].(string)
+	if !ok || !strings.HasSuffix(stamp, "Z") {
+		t.Errorf("time = %v, want an RFC 3339 UTC timestamp ending in Z", stamp)
 	}
 }
 

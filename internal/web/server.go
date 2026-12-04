@@ -55,6 +55,7 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 //   - request log: sees every response, including rejections below it.
 //   - security headers: set before anything can respond, so 421s get them too.
 //   - Host check.
+//   - request body limit.
 //   - routes.
 //
 // Routes are registered with the base path in each pattern rather than behind
@@ -72,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	var h http.Handler = mux
+	h = LimitBody(h)
 	h = HostCheck(s.cfg.BaseURL, h)
 	h = SecurityHeaders(h)
 	return logging.Requests(s.logger, h)

@@ -1,0 +1,129 @@
+// Command dradis runs the DRADIS server.
+//
+//	dradis serve   start the web server (configured by DRADIS_* environment variables; see
+//	               internal/config)
+//
+// Logs are JSON lines on stderr.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/hotwaffles-lol/dradis/internal/config"
+	"github.com/hotwaffles-lol/dradis/internal/logging"
+	"github.com/hotwaffles-lol/dradis/internal/store"
+	"github.com/hotwaffles-lol/dradis/internal/web"
+)
+
+const (
+	exitOK    = 0
+	exitError = 1
+	exitUsage = 2
+
+	// How long in-flight requests get to finish after SIGINT/SIGTERM. Under Docker's default
+	// 10 s grace period before SIGKILL, leaving time to close the database.
+	shutdownTimeout = 8 * time.Second
+
+	usage = "usage: dradis serve"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stderr))
+}
+
+func run(args []string, stderr io.Writer) int {
+	if len(args) != 1 || args[0] != "serve" {
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	logger := logging.New(stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serve(ctx, logger); err != nil {
+		logger.Error("dradis stopped with an error", "error", err)
+		return exitError
+	}
+	return exitOK
+}
+
+// serve runs the server until ctx is cancelled, then shuts down gracefully: stop accepting
+// connections, let in-flight requests finish, then close the database.
+func serve(ctx context.Context, logger *slog.Logger) error {
+	cfg, err := config.Load(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	for _, warning := range cfg.Warnings() {
+		logger.Warn(warning)
+	}
+
+	db, err := store.Open(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			logger.Error("close database", "error", err)
+		}
+	}()
+	warnIfDataDirOpen(logger, cfg.DataDir)
+
+	app, err := web.NewServer(cfg, db, logger)
+	if err != nil {
+		return fmt.Errorf("load templates: %w", err)
+	}
+	httpServer := web.NewHTTPServer(cfg.ListenAddr, app.Handler(), logger)
+
+	// Listen before logging "listening", so a port already in use fails startup cleanly.
+	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return err
+	}
+	logger.Info("listening", "addr", listener.Addr().String(),
+		"base_url", cfg.BaseURL.String(), "data_dir", cfg.DataDir)
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- httpServer.Serve(listener) }()
+
+	select {
+	case err := <-serveErr:
+		return err
+	case <-ctx.Done():
+	}
+
+	logger.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	logger.Info("stopped")
+	return nil
+}
+
+// warnIfDataDirOpen warns when other accounts can read or enter the data directory. store.Open
+// creates it 0700 but leaves an existing directory's permissions alone.
+func warnIfDataDirOpen(logger *slog.Logger, dir string) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		logger.Warn("can't check data directory permissions", "error", err)
+		return
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		logger.Warn("data directory is accessible to other accounts; run chmod 700 on it",
+			"data_dir", dir, "mode", fmt.Sprintf("%#o", info.Mode().Perm()))
+	}
+}

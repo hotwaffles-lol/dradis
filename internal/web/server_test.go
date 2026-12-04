@@ -262,3 +262,16 @@ func TestHomeRejectsPost(t *testing.T) {
 		}
 	})
 }
+
+// The body limit is wired into the handler, ahead of routing.
+func TestOversizeBodyRejected(t *testing.T) {
+	forEachBasePath(t, func(t *testing.T, ts *testServer) {
+		req := httptest.NewRequest("POST", ts.basePath+"/", strings.NewReader("x"))
+		req.ContentLength = maxBodyBytes + 1
+		rec := httptest.NewRecorder()
+		ts.handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("status = %d, want 413", rec.Code)
+		}
+	})
+}

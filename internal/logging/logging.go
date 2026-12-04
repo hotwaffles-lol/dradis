@@ -25,9 +25,17 @@ const (
 	otherMethod = "OTHER"
 )
 
-// New returns a logger writing JSON lines to w at Info level and above.
+// New returns a logger writing JSON lines to w at Info level and above, with UTC timestamps
+// (like every stored instant), so logs from servers in different zones line up.
 func New(w io.Writer) *slog.Logger {
-	return slog.New(slog.NewJSONHandler(w, nil))
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{ReplaceAttr: utcTime}))
+}
+
+func utcTime(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey && len(groups) == 0 && a.Value.Kind() == slog.KindTime {
+		a.Value = slog.TimeValue(a.Value.Time().UTC())
+	}
+	return a
 }
 
 // Secret holds a value that must never appear in logs or output: API tokens, session IDs,
