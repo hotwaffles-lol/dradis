@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -84,4 +85,9 @@ func dsn(path string) string {
 // Close closes the database. Call it after the HTTP server has stopped.
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+// Ping checks the database is reachable, for health checks.
+func (s *Store) Ping(ctx context.Context) error {
+	return s.db.PingContext(ctx)
 }
