@@ -1,0 +1,8 @@
+# Local data (SQLite database, uploads)
+/data/
+
+# Built binary
+/dradis
+
+# OS / editor noise
+.DS_Store
