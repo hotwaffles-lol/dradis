@@ -384,6 +384,12 @@ Health checks: the `Host` check has no exemptions, so container health checks us
 `dradis healthcheck` subcommand that requests `/healthz` with the configured host (the image
 has no `curl` anyway).
 
+Database connections: one SQLite file in WAL mode, opened as two pools. Writes go through a
+single connection, so they queue in Go rather than fight over SQLite's lock; reads use a few
+read-only connections that run alongside the writer. `synchronous=NORMAL`: never corrupts,
+but a power cut or OS crash can lose the last few commits (an app crash loses nothing).
+Details in `internal/store`.
+
 Backups: `dradis backup` uses SQLite's online backup (or `VACUUM INTO`). Copying the database
 file while the server runs is not safe in WAL mode.
 

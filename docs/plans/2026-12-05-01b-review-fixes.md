@@ -96,7 +96,7 @@ carried over from chunk 1's review are done.
       argument words, not string contents; the canary test panics with the canary to check)
       and `response_started`. Five breaks, one at a time, each caught. The code was written
       just before its tests rather than after; the breaks confirm the tests bite.
-- [ ] 4. Store read/write pools and `synchronous(NORMAL)` — `internal/store/store.go`,
+- [x] 4. Store read/write pools and `synchronous(NORMAL)` — `internal/store/store.go`,
       `internal/store/store_test.go`, `internal/store/migrate.go`,
       `internal/store/AGENTS.md`, `docs/design.md`  (complex)
       Verify: tests: every connection in each pool has the expected pragmas (WAL,
@@ -105,6 +105,12 @@ carried over from chunk 1's review are done.
       doesn't block a concurrent write; `Ping` fails if either pool is closed; a failed
       ping during `Open` closes the pool and reports both errors. Existing migration tests
       pass unchanged.
+      Decided during the task: 4 read connections (`maxReadConns`), idle connections kept
+      open in both pools. The immediate-lock test now uses a separate pool as the "other
+      process", since the write pool's one connection is held by the transaction. Instead of
+      provoking a failed ping, a test opens a corrupt database file and expects an error.
+      Six breaks, one at a time, each caught. `internal/store/AGENTS.md` records the
+      single-connection deadlock rule (never use `s.write` inside a transaction on it).
 - [ ] 5. Testable `serve` with shutdown cancellation — `cmd/dradis/main.go`,
       `cmd/dradis/main_test.go`, `internal/web/limits.go`  (standard)
       Verify: test: listen on `127.0.0.1:0`, `GET /healthz` with the base URL's Host gives
