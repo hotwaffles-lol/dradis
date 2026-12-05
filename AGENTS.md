@@ -65,11 +65,95 @@ need the maintainer's approval.
   next break; stacked breaks give misleading results.
 - **Dependencies:** standard library first. The approved third-party modules are listed in
   `docs/design.md`; anything else needs the maintainer's approval before it's added.
-- **Conventions:** handle every error explicitly (no empty error branches); name repeated or
-  meaningful literals as constants, with a comment saying where the value came from; early
-  returns over nesting; comment *why*, not *what*; lines up to 100 characters.
+- **Conventions:** see [Go conventions](#go-conventions) below. In short: handle every error
+  explicitly; name repeated or meaningful literals as constants, with a comment saying where
+  the value came from; early returns over nesting; comment *why*, not *what*; lines up to
+  100 characters.
 - **Time:** store instants as UTC; see the Time section of `docs/design.md` before writing
   anything date-related.
+
+## Go conventions
+
+Each rule says how it is checked: **(lint: x)** means `make check` fails via that
+`golangci-lint` linter (config in `.golangci.yml`); **(review)** means people check it. A
+`//nolint` exception must name the linter and give a reason, and needs the maintainer's
+approval.
+
+### Structure
+
+- `cmd/dradis` is wiring only: parse arguments, load config, open the store, start the
+  server, handle signals. Logic goes in `internal/`. (review)
+- Everything else is under `internal/`. No `pkg/` directory: nothing here is a library for
+  other projects. (review)
+- Packages are organised by feature (`store`, `web`, later `auth`, `widgets/bookmarks`), not
+  by layer. No `util`, `helpers`, `common`, `models` or `types` packages: put code in the
+  package that owns the concept. (review)
+- Package names are short, lowercase, singular, with no underscores, and don't repeat in
+  their contents: `store.Open`, not `store.OpenStore`; `id.New`, not `id.NewID`. (review)
+- Dependencies point one way: `cmd/dradis` → `internal/web` → feature packages →
+  `internal/store`. `assets`, `internal/config`, `internal/id` and `internal/logging` import
+  nothing from DRADIS. No import cycles (the compiler enforces that); if two packages need each
+  other, the shared part belongs in a third. (review)
+- One concept per file, named after it (`clientip.go`), with its tests beside it
+  (`clientip_test.go`). A package with several files puts its package doc in `doc.go`.
+  (review)
+- Interfaces are small and declared by the code that uses them (`web.Pinger`), not next to
+  the implementation. Constructors (`NewX`) return concrete types. Don't add an interface
+  until there is a second implementation or a test needs a seam. (review)
+- Exported identifiers have doc comments starting with their name. (lint: revive)
+
+### How we write Go
+
+- **Errors.** Handle every error: return it, or handle it and say why. No `_ =` on an
+  error without a comment. (lint: errcheck) Add context when returning:
+  `fmt.Errorf("open database: %w", err)`: lowercase, no trailing punctuation, `%w` so
+  callers can inspect it. (lint: staticcheck) Compare with `errors.Is`/`errors.As`, never
+  `==` or type assertions. (lint: errorlint) Handle an error once: log it *or* return it,
+  not both. (review) Sentinel errors are package-level `var ErrX = errors.New(...)`.
+  (review)
+- **Panics** are for programmer errors at start-up only (`MustPrefix`, `regexp.MustCompile`
+  on a constant). Never panic on bad input, I/O or anything a user can cause. (review)
+- **Context.** Any function that does I/O takes `ctx context.Context` as its first
+  parameter, and passes it on. Handlers use `r.Context()`. Never store a context in a
+  struct. (lint: noctx for HTTP requests; review otherwise)
+- **Concurrency.** Every goroutine has a clear owner and a way to stop (context
+  cancellation or a closed channel). No fire-and-forget goroutines in handlers. Shared
+  state is guarded by a mutex in the type that owns it; no package-level mutable state.
+  Tests run with `-race`. (lint: gochecknoglobals; review)
+- **Logging.** Only through the injected `*slog.Logger`, never the `log` package or
+  `fmt.Print*`, and never anything from a request (hard rule 4). (lint: forbidigo)
+- **SQL** lives only in `internal/store`. Always `?` placeholders, never string building.
+  Every query on user data filters by owner (hard rule 5). Close rows and check
+  `rows.Err()`. (lint: rowserrcheck, sqlclosecheck, gosec; review for owner scoping)
+- **HTTP.** Routes go on the server's own `http.ServeMux` in `Server.routes()`. Outbound
+  requests go through `internal/fetch` (chunk 6), which has timeouts and address checks.
+  Close response bodies. (lint: forbidigo, bodyclose)
+- **Time.** Store instants as UTC; see the Time section of `docs/design.md`. (review)
+- **Tests.** Standard library `testing` only. Table-driven with `t.Run` for several cases;
+  `t.TempDir()` and `t.Cleanup` for resources; `httptest` for HTTP. Never `time.Sleep` to
+  wait for something: wait on a channel with a timeout. After a test passes, break the code
+  on purpose and confirm it fails. Fuzz tests (`FuzzX`) for parsers of untrusted input.
+  (review; lint: depguard bans test frameworks)
+- **Generics** only for code that is genuinely identical across several types. Never add a
+  type parameter in case it's needed later. (review)
+
+### Features to avoid
+
+| Avoid | Instead / why | Checked by |
+|---|---|---|
+| `init()` functions | Explicit setup called from `main` or a constructor; `init` runs hidden, in an order that's hard to see | lint: gochecknoinits |
+| Mutable package-level variables | Fields on a type, passed in. Allowed: compiled regexes, sentinel errors, lookup tables never written after start-up | lint: gochecknoglobals |
+| Dot imports; blank imports | Blank import only to register the SQLite driver in `internal/store` | lint: revive |
+| `reflect`, `unsafe`, cgo, `//go:linkname` | Plain typed code; cgo would break the no-C-compiler build | lint: depguard; `make build-nocgo` |
+| Naked returns; named results | Named results only for the deferred-error pattern (`apply` in `internal/store/migrate.go`) | lint: revive (naked returns); review |
+| `any` in a function signature | A concrete type or a small interface | review |
+| Embedding a struct in an exported type to "inherit" methods | A named field; embedding is fine for wrappers like `statusRecorder` | review |
+| `http.DefaultClient`, `http.Get`/`Post`/`Head`, `http.ListenAndServe`, `http.Handle`/`HandleFunc`, `http.DefaultServeMux` | No timeouts, or global state. Use `web.NewHTTPServer`, the server's mux, `internal/fetch` | lint: forbidigo |
+| `math/rand` | `crypto/rand` (`internal/id`); `math/rand/v2` only for non-security jitter | lint: depguard |
+| `log.Fatal*`, `log.Print*`, `fmt.Print*`, `os.Exit` outside `main` | Return errors up to `main`; log with slog | lint: forbidigo |
+| `io/ioutil` | `io` and `os` (deprecated since Go 1.16) | lint: depguard, staticcheck |
+| `text/template`, `template.HTML` and other trusted types | Hard rule 2 | `internal/policy` |
+| Third-party test, web, ORM or logging libraries | Standard library; dependencies need approval | lint: depguard |
 
 ## Commands
 

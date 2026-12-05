@@ -53,10 +53,15 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
 
 ## Tasks
 
-- [ ] 1. Write the "Go conventions" section — `AGENTS.md`  (standard)
+- [x] 1. Write the "Go conventions" section — `AGENTS.md`  (standard)
       Verify: every rule is either tagged with the linter that enforces it (task 2) or
       marked "review" (checked by people); nothing contradicts `docs/design.md` or the
       directory `AGENTS.md` files; lines ≤ 100.
+      Decided during the task: the existing "Conventions" bullet now links to the new
+      section. The "Features to avoid" table's rows run past 100 characters (Markdown table
+      rows can't wrap; `docs/design.md` already has such rows). `log.New` (used for the
+      server's error log) isn't banned, only `log.Print*`/`Fatal*`/`Panic*`, so
+      `internal/web/limits.go` needs no exception.
 - [ ] 2. `golangci-lint` replaces `staticcheck`: `tools/go.mod`, `.golangci.yml`, `Makefile`
       `lint`, fix findings — `tools/`, `.golangci.yml`, `Makefile`, `docs/design.md`
       (approved dev tools), `README.md`, `AGENTS.md` (commands)  (standard)
