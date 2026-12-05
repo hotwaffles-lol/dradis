@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -168,7 +170,9 @@ func (s *Store) apply(ctx context.Context, m migration) (err error) {
 		if err == nil {
 			return
 		}
-		if rbErr := tx.Rollback(); rbErr != nil {
+		// ErrTxDone means Commit already ended the transaction (and failed); there's no
+		// second fault to report.
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
 			err = fmt.Errorf("%w (rollback also failed: %v)", err, rbErr)
 		}
 	}()

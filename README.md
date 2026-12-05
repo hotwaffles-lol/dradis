@@ -36,7 +36,7 @@ Environment variables, all optional:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DRADIS_LISTEN` | `127.0.0.1:8080` | Address to listen on. |
-| `DRADIS_DATA_DIR` | `./data` | Where the database lives. Created with mode `0700`. |
+| `DRADIS_DATA_DIR` | `./data` | Where the database lives. Created with mode `0700`; startup warns if an existing one is open to other accounts. |
 | `DRADIS_BASE_URL` | `http://127.0.0.1:8080` | The URL people use to reach DRADIS. Requests for any other host get 421. |
 | `DRADIS_TRUSTED_PROXIES` | none | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` is believed. |
 

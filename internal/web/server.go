@@ -41,7 +41,7 @@ type Server struct {
 
 // NewServer parses the embedded templates; a template that doesn't parse stops startup.
 func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, error) {
-	home, err := template.New("").
+	home, err := template.New("home").
 		Funcs(template.FuncMap{"path": pathFunc(cfg.BasePath)}).
 		ParseFS(assets.Templates, "layout.html", "home.html")
 	if err != nil {

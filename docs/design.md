@@ -42,7 +42,8 @@ These apply to every chunk and every widget, built-in or community.
    `@import` targets must be relative paths, enforced by the policy test (`internal/policy`).
 2. **Never render HTML that comes from data.**
    - Server: `html/template` escaping only. Its trusted types (`template.HTML` etc.) and the
-     non-escaping `text/template` are banned outside a short allowlist, enforced by `internal/policy`.
+     non-escaping `text/template` are banned outside a short allowlist, enforced by
+     `internal/policy`.
    - Frontend: widget JS builds the DOM with `textContent` / `createElement`. `innerHTML`,
      `outerHTML`, `insertAdjacentHTML` and `document.write` are banned, enforced by the same
      test; Trusted Types in the CSP where the browser supports it.

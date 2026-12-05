@@ -151,6 +151,14 @@ func TestBrokenTemplateGivesCleanError(t *testing.T) {
 	}
 }
 
+// render logs the template's name on failure, so every page template needs one.
+func TestPageTemplatesAreNamed(t *testing.T) {
+	ts := newTestServer(t, "")
+	if ts.home.Name() == "" {
+		t.Error("home template has no name; render failures would log an empty one")
+	}
+}
+
 func TestPathFunc(t *testing.T) {
 	for _, tt := range []struct{ basePath, in, want string }{
 		{"", "/static/app.css", "/static/app.css"},
