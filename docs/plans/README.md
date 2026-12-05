@@ -1,0 +1,73 @@
+# Plans and status
+
+Start here when picking up work. The chunks themselves are defined in
+[`../design.md#build-chunks`](../design.md#build-chunks); this page tracks where they stand.
+
+## Status
+
+| # | Chunk | Status | Plan |
+|---|---|---|---|
+| 1 | Skeleton | **Done** (2026-12-05), merged to `main` | [`2026-12-03-01-skeleton.md`](2026-12-03-01-skeleton.md) |
+| 2 | Offline shell | **Next.** No plan yet | |
+| 3 | Users and passkey login | Not started | |
+| 4 | Widget contract and layout | Not started | |
+| 5 | Bookmarks widget | Not started | |
+| 6 | Read-later | Not started | |
+| 7 | Admin and invites | Not started | |
+| 8 | Deployment | Not started | |
+| 9 | Drop-in widget packages | Not started | |
+
+Update this table in the same commit that changes a chunk's state.
+
+## Starting a chunk
+
+1. Read [`AGENTS.md`](../../AGENTS.md), the relevant sections of
+   [`docs/design.md`](../design.md), the previous plan's **Outcome** section, and the
+   carried-over items below.
+2. Write the plan as `YYYY-MM-DD-NN-<slug>.md` (NN = chunk number), with: Goal, Non-goals,
+   Approach, Tasks (each with files, a complexity tag and a Verify line), Risks, Decisions,
+   Open questions. Use the chunk 1 plan as the template.
+3. Get the plan approved by the maintainer before writing code.
+4. Branch `chunk-N-<slug>` from `main`. One commit per task; tick the task and add a
+   "Decided during the task" note in the same commit. Report after each task and wait for
+   the maintainer before starting the next.
+5. Finish: every box ticked, check the work against the Goal, run a code review, fix or
+   record its findings, write the **Outcome** section, update the status table above.
+
+## Carried over
+
+Open items from earlier chunks. Fold each into a plan (or reject it, with a reason) and then
+remove it from here.
+
+### From chunk 1's review
+
+- **Port-only change gives 421 everywhere.** Setting `DRADIS_LISTEN` to another port while
+  `DRADIS_BASE_URL` keeps its default makes every request fail the Host check, with no
+  warning. Add a startup warning in `config.Warnings` when the listen port and base URL port
+  differ on a loopback base URL. Small; do early in chunk 2.
+- **Second Ctrl-C doesn't force quit** (`cmd/dradis/main.go`): call `stop()` once
+  `ctx.Done()` fires so a second signal kills the process.
+- **Over-limit chunked bodies keep the connection open** (`internal/web/limits.go`):
+  `MaxBytesReader` gets the logging middleware's wrapper, not net/http's writer, so it can't
+  ask for the connection to be closed. Harmless; fix if limits are touched again.
+- **No store test for special characters in the data path** (space, `%`, `?`, `#`). Checked
+  by hand in review; add one case to `internal/store/store_test.go`.
+- **`internal/id` repeats the random length** in its validation regex instead of deriving
+  it from `randomLen`.
+
+### For chunk 2 to settle while planning
+
+- **Cache ownership needs a user ID, but users arrive in chunk 3.** The design tags the
+  cached page with the user who rendered it and wipes it on sign-out or user change. Decide
+  how chunk 2 builds this before users exist (e.g. a fixed owner ID now, with the wipe hooks
+  wired up in chunk 3) and record the decision.
+- **First JavaScript.** Chunk 2 adds `sw.js` and `app.js`. Hard rule 2 calls for Trusted
+  Types in the CSP (`require-trusted-types-for 'script'`) once there is JS; the CSP change
+  needs a design doc update and a test (see `internal/web/middleware.go`). The policy test
+  already scans `.js` files for HTML sinks.
+- **Content-hashed static assets** and their cache headers (design, "Page load"). Today
+  `/static/` has no `Cache-Control` and pages have none either.
+- **Service worker scope is the base path** (design, "Base URL and sub-paths"), so all of it
+  must be tested at the root and under `/dradis`, like chunk 1's routes.
+- **CI has never run.** It needs the repo on GitHub (`hotwaffles-lol/dradis`); the first
+  push will show whether the workflow and pinned action SHAs are right.

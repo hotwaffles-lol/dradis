@@ -38,10 +38,12 @@ These apply to every chunk and every widget, built-in or community.
 1. **Nothing loads from outside DRADIS.** No CDNs, no third-party scripts, fonts, images or
    API calls from the browser. Third-party data is fetched and processed on the server, then
    rendered by the server or sent to the frontend as data. Enforced by the browser via
-   `Content-Security-Policy: default-src 'self'` with no inline scripts.
+   `Content-Security-Policy: default-src 'self'` with no inline scripts. CSS `url()` and
+   `@import` targets must be relative paths, enforced by the policy test (`internal/policy`).
 2. **Never render HTML that comes from data.**
    - Server: `html/template` escaping only. Its trusted types (`template.HTML` etc.) and the
-     non-escaping `text/template` are banned outside a short allowlist, enforced by a test.
+     non-escaping `text/template` are banned outside a short allowlist, enforced by
+     `internal/policy`.
    - Frontend: widget JS builds the DOM with `textContent` / `createElement`. `innerHTML`,
      `outerHTML`, `insertAdjacentHTML` and `document.write` are banned, enforced by the same
      test; Trusted Types in the CSP where the browser supports it.
@@ -72,7 +74,8 @@ internal/auth/         mode switch, sessions, passkeys, API tokens
 internal/audit/        audit trail
 internal/widget/       widget contract + registry
 internal/widgets/      clock/, bookmarks/, readlater/ (built-ins)
-internal/web/          page handlers, middleware
+internal/web/          page handlers, middleware, client IP
+internal/policy/       repo-wide tests enforcing the hard rules (no runtime code)
 internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
@@ -125,12 +128,36 @@ behind Caddy. Startup warns if `DRADIS_BASE_URL` is plain `http` on a non-localh
 
 ### Request checks (both modes)
 
-- **Host check:** requests whose `Host` header doesn't match `DRADIS_BASE_URL` are rejected.
+- **Host check:** requests whose `Host` header doesn't match `DRADIS_BASE_URL` are rejected
+  with 421 Misdirected Request (case-insensitive; an explicit default port is accepted).
   This blocks DNS rebinding, where a hostile site points its domain at your tailnet IP or
   `127.0.0.1` and reads the page.
 - **Origin check:** state-changing requests must carry an `Origin` matching
   `DRADIS_BASE_URL`. In `network` mode there are no cookies, so `SameSite` gives no protection
   and this is the only defence against cross-site form posts.
+
+### Base URL and sub-paths
+
+DRADIS can be served on its own host (`https://dradis.example.com`, recommended) or under a
+sub-path (`https://example.com/dradis`). `DRADIS_BASE_URL` holds either; it is normalised
+(lowercase scheme and host, default port dropped, no trailing slash) so its host compares
+exactly with browsers' `Host` headers, and its path becomes `BasePath`.
+
+- **The reverse proxy passes the path through unchanged**; it does not strip `/dradis`. DRADIS
+  handles the full path itself.
+- Routes are registered with the base path in each pattern rather than with
+  `http.StripPrefix`, so middleware can still read the matched route pattern for logging.
+- Every link is built with the base path (a template helper); nothing hard-codes `/static/…`.
+- The service worker's scope (chunk 2) and cookie `Path` (chunk 3) are the base path.
+- Base path segments are limited to URL-safe characters (letters, digits, `. _ ~ -`), so the
+  path never needs escaping.
+- Tests for routing, links and logging run both at the root and under a base path.
+
+**Security caveat (documented for self-hosters):** the browser's security boundary is the
+origin (scheme + host), not the path. Under a sub-path, every other app on the same host can
+make requests to DRADIS with the user's cookies and can read its offline cache, which is
+per-origin. Only use a sub-path if you trust every other app on that host; a dedicated
+subdomain is the recommended setup.
 
 ### Client IP and proxies
 
@@ -138,6 +165,10 @@ Behind Caddy or `tailscale serve`, every request arrives from the proxy. `X-Forw
 honoured only when the direct peer is in `DRADIS_TRUSTED_PROXIES` (CIDR list, default empty);
 otherwise the peer address is the client IP. Trusting the header from anyone would let
 attackers choose their own IP. Rate limiting and audit IPs both use this one resolved value.
+When the peer is trusted, the header is read right to left, skipping trusted proxies; the first
+untrusted entry is the client, because everything to its left was written by the client. A
+malformed entry makes the whole header untrusted and the peer is used instead
+(`internal/web/clientip.go`).
 
 ### Abuse protection
 
@@ -146,7 +177,8 @@ attacks it stops don't apply here (no passwords, no public signup, unguessable l
 tokens). Public deployments can add edge filtering (Cloudflare, Caddy) without app changes.
 
 **Server limits (chunk 1):** `ReadHeaderTimeout`, read/write/idle timeouts, maximum header
-size, and per-route maximum body size.
+size, and a 1 MiB default body cap that routes needing more (image upload) raise explicitly
+(`internal/web/limits.go`).
 
 **Rate limits (chunk 3 onwards):** in-memory token buckets, written in-house (no dependency),
 reset on restart. Throttle, never lock accounts, because lockouts let an attacker lock the
@@ -244,11 +276,20 @@ history.
 
 - **Request logs:** method, route pattern (`/w/{id}/data`, not the actual path), status,
   duration. Never query strings (the bookmarklet save page carries URL and title there),
-  headers or bodies.
-- **Redacting types:** tokens, session IDs and user-supplied URLs have their own Go types that
-  log as `[redacted]` via `slog.LogValuer`.
+  headers, bodies or client IPs. Non-standard methods are logged as `OTHER`, since the method
+  is client-controlled text.
+- **Redacting types** (`internal/logging`):
+  - `Secret` for tokens, session IDs and invite/setup links: redacted in slog, every `fmt`
+    verb, JSON, and even when nested in a struct printed with `fmt`. The value is only
+    available through an explicit `Reveal()`.
+  - `UserURL` for saved URLs: redacted in slog. It stays a plain string so it can be rendered
+    back to its owner, so `fmt` prints it in full; it must never go into an error message.
 - **Errors:** Go's `*url.Error` and network errors include the URL; `internal/fetch` strips it
   before an error can reach a log.
+- **Server internals:** `net/http`'s own error log (which quotes client addresses and panic
+  values) is replaced by one fixed message. Template render failures log only the template
+  name, because execution errors can quote page data.
+- **Format:** JSON lines on stderr, timestamps in UTC.
 - **Canary test:** every request flow runs with distinctive canary values; the build fails if
   any appears in log output or the audit table.
 
@@ -296,12 +337,13 @@ All server-side fetches go through one hardened client:
 
 ### Security defaults
 
-- Session cookies: `HttpOnly`, `Secure`, `SameSite=Lax`.
+- Session cookies: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path` = base path.
 - Host and Origin checks (above).
 - Strict CSP, no inline scripts; `Cross-Origin-Opener-Policy: same-origin`,
   `Permissions-Policy` denying unused features, `Referrer-Policy: no-referrer`.
 - Tokens, invite links and session IDs stored only as hashes.
-- Data directory created `0700`, database file `0600`.
+- Data directory created `0700`, database file `0600`; startup warns if an existing data
+  directory is open to other accounts.
 - Listen on `127.0.0.1` unless configured otherwise.
 
 ### Time
@@ -328,6 +370,10 @@ Two supported installs, built from the same code, both documented and tested:
 |---|---|---|
 | **Docker Compose** (recommended) | Isolation, one-command upgrades, the usual self-host route | Image is the bare static binary plus CA certificates. Runs as non-root with a read-only filesystem; only the data volume is writable. Example Compose file pairs it with a Tailscale or Caddy container for HTTPS. |
 | **Single binary + systemd** | No Docker, small servers, Raspberry Pis | One file plus a sample service file. |
+
+Health checks: the `Host` check has no exemptions, so container health checks use a
+`dradis healthcheck` subcommand that requests `/healthz` with the configured host (the image
+has no `curl` anyway).
 
 Backups: `dradis backup` uses SQLite's online backup (or `VACUUM INTO`). Copying the database
 file while the server runs is not safe in WAL mode.
@@ -367,7 +413,8 @@ file while the server runs is not safe in WAL mode.
 
 ## Build chunks
 
-Each chunk ships something usable and gets its own plan when it starts.
+Each chunk ships something usable and gets its own plan when it starts. Progress and
+carried-over items: [`plans/README.md`](plans/README.md).
 
 1. **Skeleton:** Go server, SQLite, migrations runner, config, IDs, logging rules, Host check,
    security headers, server timeouts and size limits, trusted-proxy client IP,
