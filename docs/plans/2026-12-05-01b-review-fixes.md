@@ -124,11 +124,14 @@ carried over from chunk 1's review are done.
       for a plain GET, closing the connection alone would cancel the context and the test
       couldn't tell whether `BaseContext` works. Four breaks, each caught. Manual run:
       `/healthz` 200, SIGINT logs "stopped", a port clash exits 1 with "can't listen".
-- [ ] 6. Small fixes: `Config.BaseURL` by value; handle the ignored `w.Write` and
+- [x] 6. Small fixes: `Config.BaseURL` by value; handle the ignored `w.Write` and
       `file.Close` errors in `internal/web/server.go`; `TestWarnIfDataDirOpen` uses
       `t.Run` — `internal/config/`, `internal/web/`, `cmd/dradis/`  (simple)
       Verify: `make check`; `grep` for `_ = ` and bare `.Close()` calls in non-test code
       finds none unhandled.
+      Decided during the task: `HostCheck` takes a `url.URL` value too. Left as is: `defer
+      rows.Close()` in `migrate.go` (the idiomatic form; `rows.Err()` is checked, which
+      reports what Close would) and `fmt.Fprintln` of the usage line.
 
 - [ ] 7. Carried over from chunk 1's review — `internal/config/`, `cmd/dradis/main.go`,
       `internal/web/limits.go`, `internal/web/server.go`, `internal/store/store_test.go`,

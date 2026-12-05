@@ -17,7 +17,7 @@ import (
 //
 // There are no exemptions, including for health checks: they must send the right Host.
 // baseURL must already be normalised by config.Load.
-func HostCheck(baseURL *url.URL, next http.Handler) http.Handler {
+func HostCheck(baseURL url.URL, next http.Handler) http.Handler {
 	want := baseURL.Host
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if config.CanonicalHost(baseURL.Scheme, r.Host) != want {

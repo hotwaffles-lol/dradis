@@ -117,7 +117,10 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Write([]byte("ok\n"))
+	if _, err := w.Write([]byte("ok\n")); err != nil {
+		// The client went away mid-response; nothing more to send.
+		s.logger.Debug("write health check", "error", err)
+	}
 }
 
 // render executes tmpl's "layout" into a buffer first, so a failure part-way through sends a
@@ -164,12 +167,10 @@ func (f filesOnly) Open(name string) (fs.File, error) {
 	}
 	info, err := file.Stat()
 	if err != nil {
-		file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	if info.IsDir() {
-		file.Close()
-		return nil, fs.ErrNotExist
+		return nil, errors.Join(fs.ErrNotExist, file.Close())
 	}
 	return file, nil
 }

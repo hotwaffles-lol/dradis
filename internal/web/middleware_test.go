@@ -15,13 +15,13 @@ var okHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 })
 
-func mustURL(t *testing.T, raw string) *url.URL {
+func mustURL(t *testing.T, raw string) url.URL {
 	t.Helper()
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatalf("parse %q: %v", raw, err)
 	}
-	return u
+	return *u
 }
 
 func TestHostCheck(t *testing.T) {

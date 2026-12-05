@@ -47,8 +47,8 @@ type Config struct {
 	DataDir string
 	// BaseURL is normalised to scheme://host[:port][/path]: lowercase scheme and host, no port
 	// when it's the scheme's default (so Host matches browsers' Host headers exactly), and no
-	// trailing slash.
-	BaseURL *url.URL
+	// trailing slash. A value, not a pointer, so copies of Config can't share and change it.
+	BaseURL url.URL
 	// BasePath is BaseURL's path: "" when served at the root of the host, otherwise e.g.
 	// "/dradis". Every route and link is under it.
 	BasePath       string
@@ -141,34 +141,34 @@ var defaultPorts = map[string]string{"http": "80", "https": "443"}
 // needs escaping and can be concatenated into links and routes as-is.
 var pathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
-func parseBaseURL(value string) (*url.URL, error) {
+func parseBaseURL(value string) (url.URL, error) {
 	u, err := url.Parse(value)
 	if err != nil {
-		return nil, fmt.Errorf("not a valid URL: %w", err)
+		return url.URL{}, fmt.Errorf("not a valid URL: %w", err)
 	}
 	if _, ok := defaultPorts[u.Scheme]; !ok {
-		return nil, fmt.Errorf("must start with http:// or https://, got %q", value)
+		return url.URL{}, fmt.Errorf("must start with http:// or https://, got %q", value)
 	}
 	if u.Hostname() == "" {
-		return nil, fmt.Errorf("has no host: %q", value)
+		return url.URL{}, fmt.Errorf("has no host: %q", value)
 	}
 	if u.User != nil {
-		return nil, errors.New("must not contain a username or password")
+		return url.URL{}, errors.New("must not contain a username or password")
 	}
 	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, fmt.Errorf("must not contain a query or fragment, got %q", value)
+		return url.URL{}, fmt.Errorf("must not contain a query or fragment, got %q", value)
 	}
 	path, err := parseBasePath(u)
 	if err != nil {
-		return nil, err
+		return url.URL{}, err
 	}
 
 	if port := u.Port(); port != "" {
 		if err := checkPort(port); err != nil {
-			return nil, err
+			return url.URL{}, err
 		}
 	}
-	return &url.URL{Scheme: u.Scheme, Host: CanonicalHost(u.Scheme, u.Host), Path: path}, nil
+	return url.URL{Scheme: u.Scheme, Host: CanonicalHost(u.Scheme, u.Host), Path: path}, nil
 }
 
 // CanonicalHost normalises a host[:port] for comparison: lowercase, and without the port when

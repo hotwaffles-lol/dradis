@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -28,20 +29,22 @@ func TestWarnIfDataDirOpen(t *testing.T) {
 		{0o755, true},
 		{0o701, true},
 	} {
-		dir := filepath.Join(t.TempDir(), "data")
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		// Chmod, not Mkdir's mode, so the umask doesn't interfere.
-		if err := os.Chmod(dir, tt.perm); err != nil {
-			t.Fatal(err)
-		}
-		var buf bytes.Buffer
-		warnIfDataDirOpen(logging.New(&buf), dir)
-		warned := strings.Contains(buf.String(), `"level":"WARN"`)
-		if warned != tt.wantWarn {
-			t.Errorf("mode %o: warned = %v, want %v: %s", tt.perm, warned, tt.wantWarn, buf.String())
-		}
+		t.Run(fmt.Sprintf("%#o", tt.perm), func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "data")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			// Chmod, not Mkdir's mode, so the umask doesn't interfere.
+			if err := os.Chmod(dir, tt.perm); err != nil {
+				t.Fatal(err)
+			}
+			var buf bytes.Buffer
+			warnIfDataDirOpen(logging.New(&buf), dir)
+			warned := strings.Contains(buf.String(), `"level":"WARN"`)
+			if warned != tt.wantWarn {
+				t.Errorf("warned = %v, want %v: %s", warned, tt.wantWarn, buf.String())
+			}
+		})
 	}
 }
 
