@@ -47,7 +47,10 @@ These apply to every chunk and every widget, built-in or community.
      `internal/policy`.
    - Frontend: widget JS builds the DOM with `textContent` / `createElement`. `innerHTML`,
      `outerHTML`, `insertAdjacentHTML` and `document.write` are banned, enforced by the same
-     test; Trusted Types in the CSP where the browser supports it.
+     test, which also bans other string-to-HTML parsers and Trusted Types policies that create
+     HTML or script. The CSP requires Trusted Types (`require-trusted-types-for 'script'`)
+     where the browser supports it, with one allowed policy, `dradis`, which only creates the
+     service worker's URL (`assets/static/app.js`).
    - URLs from users or clients must be `http` or `https`, checked on save.
    - Read-later items store plain text only, never fetched HTML.
    - No inline `style="..."` attributes (blocked by the CSP); widgets use stylesheets or
@@ -80,7 +83,8 @@ internal/policy/       repo-wide tests enforcing the hard rules (no runtime code
 internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
-assets/                embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
+assets/                embedded templates/, static/ (app.js, CSS, icons, widget JS) and
+                       sw.js (served from the base path, which sets its scope)
 tools/                 one Go module per dev tool (golangci-lint, govulncheck, actionlint)
 ```
 
@@ -375,7 +379,7 @@ All server-side fetches go through one hardened client:
 
 - Session cookies: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path` = base path.
 - Host and Origin checks (above).
-- Strict CSP, no inline scripts; `Cross-Origin-Opener-Policy: same-origin`,
+- Strict CSP, no inline scripts, Trusted Types required; `Cross-Origin-Opener-Policy: same-origin`,
   `Permissions-Policy` denying unused features, `Referrer-Policy: no-referrer`.
 - Tokens, invite links and session IDs stored only as hashes.
 - Data directory created `0700`, database file `0600`; startup warns if an existing data

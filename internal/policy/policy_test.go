@@ -30,9 +30,19 @@ const (
 	textTemplatePath = "text/template"
 )
 
-// jsHTMLSinks parse a string as HTML. Matches property access, bracket access and calls.
-var jsHTMLSinks = regexp.MustCompile(
-	`\b(innerHTML|outerHTML|insertAdjacentHTML)\b|\bdocument\s*\.\s*write(ln)?\b`)
+// jsHTMLSinks parse a string as HTML, or let code mint Trusted Types values that would.
+// Matches property access, bracket access and calls. Trusted Types blocks most of these in
+// browsers that enforce it; this check covers every browser.
+//   - HTML parsers: innerHTML, outerHTML, insertAdjacentHTML, document.write(ln),
+//     setHTMLUnsafe, parseHTMLUnsafe, createContextualFragment, DOMParser/parseFromString,
+//     and iframe srcdoc.
+//   - Policies: createHTML and createScript (a policy that makes HTML or script from strings
+//     undoes Trusted Types), and a policy named "default", which the browser applies to
+//     every plain string. createScriptURL is allowed: app.js needs it for the worker.
+var jsHTMLSinks = regexp.MustCompile(`\b(innerHTML|outerHTML|insertAdjacentHTML|` +
+	`setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|DOMParser|parseFromString|` +
+	`srcdoc|createHTML|createScript)\b|\bdocument\s*\.\s*write(ln)?\b|` +
+	"createPolicy\\s*\\(\\s*['\"`]default['\"`]")
 
 // cssURLs matches url(...) and @import, which make the browser load another file.
 var cssURLs = regexp.MustCompile(`(?i)\burl\(|@import\b`)
@@ -100,7 +110,8 @@ func checkJS(name string, src []byte) []violation {
 	var found []violation
 	for _, loc := range jsHTMLSinks.FindAllIndex(src, -1) {
 		found = append(found, violation{name, lineAt(src, loc[0]), fmt.Sprintf(
-			"uses %s, which parses HTML; build the DOM with createElement and textContent",
+			"uses %s, which parses HTML or script from a string; build the DOM with "+
+				"createElement and textContent",
 			src[loc[0]:loc[1]])})
 	}
 	return found
@@ -192,8 +203,8 @@ func TestRepositoryFollowsPolicy(t *testing.T) {
 		t.Fatalf("scan: %v", err)
 	}
 	// Guards against the walk silently scanning nothing (wrong root, renamed dirs).
-	if counts[".go"] == 0 || counts[".css"] == 0 {
-		t.Fatalf("scanned %v; expected Go and CSS files", counts)
+	if counts[".go"] == 0 || counts[".css"] == 0 || counts[".js"] == 0 {
+		t.Fatalf("scanned %v; expected Go, CSS and JavaScript files", counts)
 	}
 	for _, v := range found {
 		if _, ok := allowlist[v.file]; ok {
@@ -267,6 +278,20 @@ func TestCheckJS(t *testing.T) {
 		{"insertAdjacentHTML", `el.insertAdjacentHTML("beforeend", x);`, []int{1}},
 		{"document.write", "document.write(x);\ndocument . writeln(x);", []int{1, 2}},
 		{"innerText is fine", "el.innerText = x;", nil},
+		{"setHTMLUnsafe", "el.setHTMLUnsafe(x);", []int{1}},
+		{"parseHTMLUnsafe", "Document.parseHTMLUnsafe(x);", []int{1}},
+		{"createContextualFragment", "range.createContextualFragment(x);", []int{1}},
+		{"DOMParser", "new DOMParser().parseFromString(x, 'text/html');", []int{1, 1}},
+		{"srcdoc", "frame.srcdoc = x;", []int{1}},
+		{"createHTML policy", "p = trustedTypes.createPolicy('a', { createHTML: (s) => s });",
+			[]int{1}},
+		{"createScript policy", "p = trustedTypes.createPolicy('a', {\n createScript(s) {} });",
+			[]int{2}},
+		{"default policy", "trustedTypes.createPolicy( \"default\", {});", []int{1}},
+		{"default policy, template string", "trustedTypes.createPolicy(`default`, {});",
+			[]int{1}},
+		{"createScriptURL is fine", "trustedTypes.createPolicy('dradis', {\n" +
+			" createScriptURL(s) { return s; } });", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

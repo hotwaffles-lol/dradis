@@ -36,8 +36,13 @@ func HostCheck(baseURL url.URL, next http.Handler) http.Handler {
 const (
 	// Everything from DRADIS's own origin only; no plugins, no framing, no <base> hijacking,
 	// forms post only to DRADIS. No inline scripts or styles, because 'self' excludes them.
+	// Trusted Types: DOM sinks that parse strings as HTML or script refuse plain strings, and
+	// the only policy allowed is "dradis" (assets/static/app.js, for the worker's URL). Never
+	// add 'allow-duplicates' or a "default" policy: either would let other code mint trusted
+	// values. Browsers without Trusted Types ignore both directives.
 	contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; " +
-		"frame-ancestors 'none'; object-src 'none'"
+		"frame-ancestors 'none'; object-src 'none'; require-trusted-types-for 'script'; " +
+		"trusted-types dradis"
 	// Deny powerful features DRADIS doesn't use. Passkeys (publickey-credentials-*) are left
 	// at their default, which allows DRADIS's own origin.
 	permissionsPolicy = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), " +

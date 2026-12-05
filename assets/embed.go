@@ -22,7 +22,7 @@ import (
 	"io/fs"
 )
 
-//go:embed templates static
+//go:embed templates static sw.js
 var files embed.FS
 
 // Templates returns the *.html templates, at the root of the FS.
@@ -30,6 +30,19 @@ func Templates() fs.FS { return mustSub("templates") }
 
 // Static returns the files served under /static/, at the root of the FS.
 func Static() fs.FS { return mustSub("static") }
+
+// ServiceWorker returns the service worker script. It isn't under static/: a worker controls
+// only paths below its own URL, so internal/web serves it from the base path.
+func ServiceWorker() []byte {
+	data, err := fs.ReadFile(files, serviceWorkerFile)
+	if err != nil {
+		panic(err) // unreachable: the embed directive above includes the file
+	}
+	return data
+}
+
+// serviceWorkerFile is named in the embed directive above too; keep them in step.
+const serviceWorkerFile = "sw.js"
 
 // mustSub panics only if dir isn't a valid path, which the embed directive above rules out.
 func mustSub(dir string) fs.FS {

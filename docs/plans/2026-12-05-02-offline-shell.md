@@ -177,7 +177,9 @@ Each task updates the documentation its change makes wrong, in the same commit.
         `AGENTS.md` updated to match. The status table moved to "In progress" in the plan's
         own commit.
       - The static handler has no logger, so the canary requests for static URLs guard future
-        changes; there was nothing to break. Every other break was caught.
+        changes; there was nothing to break. Every other break was caught. (Correction found
+        in task 3: the break that removed a canary request ran a test filter matching no
+        test; it couldn't have failed anyway, as other requests cover the static route.)
 - [x] 2. Page headers: `pageCacheHeaders` (no-store, owner tag, asset list), header names as
       Go constants — `internal/web/server.go`, `internal/web/server_test.go`; docs:
       `docs/design.md` "Page load" (the header protocol) and "Cache ownership"  (standard)
@@ -188,7 +190,7 @@ Each task updates the documentation its change makes wrong, in the same commit.
       template executes, so a render 500 can't carry the page headers (a recovered panic is
       already covered by `Recover` clearing headers). The asset list is built once in
       `NewServer`, sorted. Every break caught.
-- [ ] 3. Trusted Types and registration, front-loaded to prove the approach on every engine
+- [x] 3. Trusted Types and registration, front-loaded to prove the approach on every engine
       before the worker has logic: CSP directives, `app.js`, a minimal `sw.js` (install and
       activate only), `<base>/sw.js` route, policy-test sink list extended
       (`setHTMLUnsafe`, `parseHTMLUnsafe`, `createContextualFragment`, `DOMParser`,
@@ -207,6 +209,21 @@ Each task updates the documentation its change makes wrong, in the same commit.
       `navigator.serviceWorker.register('<sw url>')` with a plain string throws. Record which
       engines enforce it. iPhone smoke test: prove `tailscale serve` passes the Host header
       and the path through (curl), then register the worker and add to home screen.
+      Results (maintainer, 2026-12-05): Chrome, Safari and Firefox, at the root (port 8080) and
+      under `/dradis` (port 8081): one worker registered with the right scope, no console
+      errors, and both positive checks threw, so all three engines enforce Trusted Types,
+      including `register` as a sink. iPhone: page, assets and `sw.js` loaded over
+      `tailscale serve`; added to the home screen and opened from it.
+      Decided during the task:
+      - `sw.js` is served by the same code as static files (`staticFile.serve`), with
+        `no-cache` and an ETag; `assets.ServiceWorker()` returns it.
+      - The policy patterns `DOMParser` and `parseFromString` both match a typical call, so it
+        reports two violations on one line; accepted.
+      - iPhone setup, for task 8: Homebrew's nginx holds port 443 on this Mac (with an expired
+        self-signed certificate), so `tailscale serve` uses `--https=8443` and the base URL
+        has `:8443`. The tailnet policy needed a grant from the maintainer's devices to the
+        Mac on `tcp:8443`. Tailscale passes the Host header through (DRADIS's Host check
+        accepted it). Path pass-through wasn't tested: the iPhone run uses the root base path.
 - [ ] 4. JavaScript test harness, if open question 1 is approved: `make test-js` in `check`,
       Node version pin, CI step — `Makefile`, `.node-version`, `.github/workflows/ci.yml`,
       `assets/sw_test.mjs` (a first test against task 3's `sw.js`); docs: `AGENTS.md` (Tests

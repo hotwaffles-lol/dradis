@@ -15,6 +15,7 @@ func TestEmbeddedFiles(t *testing.T) {
 		{Templates(), "layout.html"},
 		{Templates(), "home.html"},
 		{Static(), "app.css"},
+		{Static(), "app.js"},
 	} {
 		data, err := fs.ReadFile(tt.fsys, tt.name)
 		if err != nil {
@@ -24,6 +25,12 @@ func TestEmbeddedFiles(t *testing.T) {
 		if len(data) == 0 {
 			t.Errorf("%s is empty", tt.name)
 		}
+	}
+}
+
+func TestServiceWorkerEmbedded(t *testing.T) {
+	if len(ServiceWorker()) == 0 {
+		t.Error("sw.js is empty")
 	}
 }
 

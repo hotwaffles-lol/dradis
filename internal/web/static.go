@@ -70,14 +70,7 @@ func loadStatic(fsys fs.FS) (*staticFiles, error) {
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(content)
-		digest := hex.EncodeToString(sum[:])
-		file := &staticFile{
-			name:    name,
-			hashed:  hashedName(name, digest[:hashLen]),
-			etag:    `"` + digest + `"`,
-			content: content,
-		}
+		file := newStaticFile(name, content)
 		sf.byName[name] = file
 		sf.byHashed[file.hashed] = file
 		return nil
@@ -92,6 +85,17 @@ func loadStatic(fsys fs.FS) (*staticFiles, error) {
 		}
 	}
 	return sf, nil
+}
+
+func newStaticFile(name string, content []byte) *staticFile {
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	return &staticFile{
+		name:    name,
+		hashed:  hashedName(name, digest[:hashLen]),
+		etag:    `"` + digest + `"`,
+		content: content,
+	}
 }
 
 // hashedName puts hash before the extension: "icons/x.png" -> "icons/x.<hash>.png".
@@ -146,8 +150,24 @@ func (sf *staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	file.serve(w, r, cacheControl)
+}
+
+// serve sends the file with cacheControl and its ETag. Embedded files have no modification
+// time; the ETag does the revalidating.
+func (f *staticFile) serve(w http.ResponseWriter, r *http.Request, cacheControl string) {
 	w.Header().Set("Cache-Control", cacheControl)
-	w.Header().Set("ETag", file.etag)
-	// Embedded files have no modification time; the ETag does the revalidating.
-	http.ServeContent(w, r, file.name, time.Time{}, bytes.NewReader(file.content))
+	w.Header().Set("ETag", f.etag)
+	http.ServeContent(w, r, f.name, time.Time{}, bytes.NewReader(f.content))
+}
+
+// workerHandler serves the service worker script from the base path, so its scope is the
+// base path. Browsers check it for updates on every navigation; no-cache with the ETag makes
+// an unchanged worker a 304. It never sends Service-Worker-Allowed, which would let the
+// worker claim a wider scope.
+func workerHandler(worker *staticFile) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		worker.serve(w, r, cacheRevalidate)
+	})
 }

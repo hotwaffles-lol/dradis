@@ -47,6 +47,7 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 				b + "/static/" + logCanary + ".css",
 				b + "/static/",
 				b + "/healthz?q=" + logCanary,
+				b + "/sw.js?" + logCanary,
 				b + "/" + logCanary,
 				"/" + logCanary + "/",
 			} {

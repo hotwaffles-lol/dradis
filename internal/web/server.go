@@ -51,6 +51,7 @@ type Server struct {
 	logger *slog.Logger
 	home   *template.Template
 	static *staticFiles
+	worker *staticFile
 	// assetList is the Dradis-Assets value, built once: the files can't change while running.
 	assetList string
 }
@@ -73,6 +74,7 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 	}
 	return &Server{
 		cfg: cfg, db: db, logger: logger, home: home, static: static,
+		worker:    newStaticFile("sw.js", assets.ServiceWorker()),
 		assetList: strings.Join(static.urls(cfg.BasePath), ", "),
 	}, nil
 }
@@ -123,6 +125,7 @@ func (s *Server) routes() []route {
 	routes := []route{
 		{"GET " + base + "/{$}", http.HandlerFunc(s.handleHome)},
 		{"GET " + base + "/static/{file...}", s.static},
+		{"GET " + base + "/sw.js", workerHandler(s.worker)},
 		{"GET " + base + "/healthz", http.HandlerFunc(s.handleHealthz)},
 	}
 	if base != "" {

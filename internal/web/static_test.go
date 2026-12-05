@@ -170,3 +170,40 @@ func TestUnknownAssetGivesCleanError(t *testing.T) {
 		t.Errorf("log quotes the template error: %s", ts.logs)
 	}
 }
+
+func TestServiceWorkerScript(t *testing.T) {
+	forEachBasePath(t, func(t *testing.T, ts *testServer) {
+		rec := ts.get("/sw.js")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		want := map[string]string{
+			"Content-Type":            "text/javascript; charset=utf-8",
+			"Cache-Control":           cacheRevalidate,
+			"X-Content-Type-Options":  "nosniff",
+			"Content-Security-Policy": contentSecurityPolicy,
+			"Service-Worker-Allowed":  "",
+			headerCacheOwner:          "",
+		}
+		for name, value := range want {
+			if got := rec.Header().Get(name); got != value {
+				t.Errorf("%s = %q, want %q", name, got, value)
+			}
+		}
+		if !strings.Contains(rec.Body.String(), "addEventListener('install'") {
+			t.Errorf("body isn't the service worker: %q", rec.Body.String())
+		}
+	})
+}
+
+// The worker's URL decides its scope, so it must be at the base path, and nowhere above it.
+func TestServiceWorkerOnlyAtBasePath(t *testing.T) {
+	ts := newTestServer(t, "/dradis")
+	for _, path := range []string{"/sw.js", "/dradis/static/sw.js"} {
+		rec := httptest.NewRecorder()
+		ts.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", path, rec.Code)
+		}
+	}
+}

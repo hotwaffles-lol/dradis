@@ -429,3 +429,17 @@ func TestCacheHeadersOnlyOnPage(t *testing.T) {
 		}
 	})
 }
+
+// app.js must come before any other script: it creates the only Trusted Types policy the
+// CSP allows.
+func TestHomePageLoadsAppScriptFirst(t *testing.T) {
+	forEachBasePath(t, func(t *testing.T, ts *testServer) {
+		body := ts.get("/").Body.String()
+		first := regexp.MustCompile(`<script[^>]*>`).FindString(body)
+		want := regexp.MustCompile(`^<script type="module" src="` +
+			regexp.QuoteMeta(ts.basePath) + `/static/app\.[0-9a-f]{12}\.js">$`)
+		if !want.MatchString(first) {
+			t.Errorf("first script tag = %q, want app.js as a module (%s)", first, want)
+		}
+	})
+}
