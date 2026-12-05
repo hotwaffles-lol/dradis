@@ -16,9 +16,10 @@ for changing it.
 
 ## Middleware
 
-Order, outermost first: request log → security headers → Host check → body limit → routes.
+Order, outermost first: request log → panic recovery → security headers → Host check → body
+limit → routes. Recovery sits inside the request log so recovered panics are logged as 500s.
 Security headers sit outside the Host check so rejections carry them. Changing the order
-means updating `Server.Handler`'s doc comment and the tests that pin it.
+means updating `Server.middleware`'s doc comment and the tests that pin it.
 
 ## Logging
 

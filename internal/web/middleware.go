@@ -3,8 +3,10 @@
 package web
 
 import (
+	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 
 	"github.com/hotwaffles-lol/dradis/internal/config"
 )
@@ -44,13 +46,80 @@ const (
 // so error responses get them too.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
-		h.Set("X-Content-Type-Options", "nosniff")
-		// Don't tell other sites which DRADIS page a link was clicked from.
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
-		h.Set("Permissions-Policy", permissionsPolicy)
+		setSecurityHeaders(w.Header())
 		next.ServeHTTP(w, r)
 	})
+}
+
+func setSecurityHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", contentSecurityPolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	// Don't tell other sites which DRADIS page a link was clicked from.
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", permissionsPolicy)
+}
+
+// Recover turns a panic in next into a 500 and an error log with the route and stack trace.
+// Without it, net/http recovers the panic itself and drops the connection, so the client gets
+// no response and the request log gets no line.
+//
+// It logs a fixed message, never the panic value, which can contain request data (hard rule
+// 4). Before sending the 500 it clears every header next set (a half-built response may have
+// set a cookie, say) and sets the security headers again.
+//
+// If next had already started the response, a 500 can't be sent; Recover logs and then
+// panics with http.ErrAbortHandler, so net/http cuts the connection rather than leave a
+// truncated page looking complete. A panic with http.ErrAbortHandler from next is passed on
+// untouched: handlers use it on purpose to abort a response.
+func Recover(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tracker := &startTracker{ResponseWriter: w}
+		defer func() {
+			v := recover()
+			if v == nil {
+				return
+			}
+			if v == http.ErrAbortHandler {
+				panic(v)
+			}
+			// The stack holds function names, file lines and raw argument words, not the
+			// contents of request strings; the log canary test checks that.
+			logger.Error("handler panicked", "route", r.Pattern,
+				"response_started", tracker.started, "stack", string(debug.Stack()))
+			if tracker.started {
+				panic(http.ErrAbortHandler)
+			}
+			h := w.Header()
+			clear(h)
+			setSecurityHeaders(h)
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+		}()
+		next.ServeHTTP(tracker, r)
+	})
+}
+
+// startTracker records whether the response has started, i.e. the status line has been sent
+// and headers can no longer change.
+type startTracker struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (t *startTracker) WriteHeader(status int) {
+	// 1xx responses (e.g. 103 Early Hints) don't start the final response.
+	if status >= http.StatusOK {
+		t.started = true
+	}
+	t.ResponseWriter.WriteHeader(status)
+}
+
+func (t *startTracker) Write(b []byte) (int, error) {
+	t.started = true
+	return t.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer (flushing, deadlines).
+func (t *startTracker) Unwrap() http.ResponseWriter {
+	return t.ResponseWriter
 }

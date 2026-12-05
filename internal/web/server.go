@@ -50,13 +50,7 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 	return &Server{cfg: cfg, db: db, logger: logger, home: home}, nil
 }
 
-// Handler returns the complete handler, middleware included. Order, outermost first:
-//
-//   - request log: sees every response, including rejections below it.
-//   - security headers: set before anything can respond, so 421s get them too.
-//   - Host check.
-//   - request body limit.
-//   - routes.
+// Handler returns the complete handler: the routes wrapped in the middleware.
 //
 // Routes are registered with the base path in each pattern rather than behind
 // http.StripPrefix, which would hide the matched pattern from the request log. Anything
@@ -66,11 +60,25 @@ func (s *Server) Handler() http.Handler {
 	for _, rt := range s.routes() {
 		mux.Handle(rt.pattern, rt.handler)
 	}
+	return s.middleware(mux)
+}
 
-	var h http.Handler = mux
+// middleware wraps routes in every middleware. Order, outermost first:
+//
+//   - request log: sees every response, including rejections and recovered panics below it.
+//   - panic recovery: turns a panic into a 500 the request log can record.
+//   - security headers: set before anything can respond, so 421s get them too.
+//   - Host check.
+//   - request body limit.
+//   - routes.
+//
+// routes must be the http.ServeMux itself, so the request log sees the matched pattern.
+func (s *Server) middleware(routes http.Handler) http.Handler {
+	h := routes
 	h = LimitBody(h)
 	h = HostCheck(s.cfg.BaseURL, h)
 	h = SecurityHeaders(h)
+	h = Recover(s.logger, h)
 	return logging.Requests(s.logger, h)
 }
 

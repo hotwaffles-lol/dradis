@@ -283,3 +283,36 @@ func TestOversizeBodyRejected(t *testing.T) {
 		}
 	})
 }
+
+// A panicking route goes through the full middleware stack: the client gets a clean 500 with
+// the security headers and none of the headers the handler set, and the request log records
+// the 500 against the route.
+func TestPanicGivesLoggedServerError(t *testing.T) {
+	ts := newTestServer(t, "")
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boom", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "half", Value: "built"})
+		panic("boom")
+	})
+	rec := httptest.NewRecorder()
+	ts.middleware(mux).ServeHTTP(rec, httptest.NewRequest("GET", "/boom", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
+	}
+	if rec.Header().Get("Content-Security-Policy") == "" {
+		t.Error("CSP missing on recovered 500")
+	}
+	if got := rec.Header().Get("Set-Cookie"); got != "" {
+		t.Errorf("Set-Cookie from the panicking handler was sent: %q", got)
+	}
+	logs := ts.logs.String()
+	for _, want := range []string{
+		`"msg":"handler panicked","route":"GET /boom"`,
+		`"msg":"request","method":"GET","route":"GET /boom","status":500`,
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("logs missing %s:\n%s", want, logs)
+		}
+	}
+}

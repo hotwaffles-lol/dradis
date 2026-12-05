@@ -1,10 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+
+	"github.com/hotwaffles-lol/dradis/internal/logging"
 )
 
 var okHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -100,4 +104,50 @@ func TestSecurityHeadersOnErrors(t *testing.T) {
 	if rec.Code != http.StatusMisdirectedRequest || csp == "" {
 		t.Errorf("status %d, CSP %q; want 421 with CSP", rec.Code, csp)
 	}
+}
+
+func TestRecoverAbortHandlerPassesThrough(t *testing.T) {
+	var logs bytes.Buffer
+	aborting := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic(http.ErrAbortHandler)
+	})
+	got := recoverPanic(func() {
+		Recover(logging.New(&logs), aborting).ServeHTTP(
+			httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	})
+	if got != http.ErrAbortHandler {
+		t.Errorf("panic = %v, want http.ErrAbortHandler", got)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("deliberate abort was logged: %s", logs.String())
+	}
+}
+
+// Once the body has started, a 500 can't be sent; the connection must be cut instead.
+func TestRecoverAfterResponseStarted(t *testing.T) {
+	var logs bytes.Buffer
+	partial := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("partial output"))
+		panic("boom")
+	})
+	rec := httptest.NewRecorder()
+	got := recoverPanic(func() {
+		Recover(logging.New(&logs), partial).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	})
+	if got != http.ErrAbortHandler {
+		t.Errorf("panic = %v, want http.ErrAbortHandler", got)
+	}
+	if strings.Contains(rec.Body.String(), "Internal server error") {
+		t.Errorf("500 text appended to a started response: %q", rec.Body.String())
+	}
+	if !strings.Contains(logs.String(), `"response_started":true`) {
+		t.Errorf("panic not logged as after-start: %s", logs.String())
+	}
+}
+
+// recoverPanic runs f and returns what it panicked with, or nil.
+func recoverPanic(f func()) (v any) {
+	defer func() { v = recover() }()
+	f()
+	return nil
 }

@@ -82,13 +82,20 @@ carried over from chunk 1's review are done.
       `dradis/web"` outside the chunk 1 plan (a historical record, left as written).
       Decided during the task: `docs/design.md`'s layout also lists `tools/`. The policy
       test walks the whole repo, so it needed no change; its no-files guard still passes.
-- [ ] 3. Panic recovery middleware — `internal/web/middleware.go`,
+- [x] 3. Panic recovery middleware — `internal/web/middleware.go`,
       `internal/web/middleware_test.go`, `internal/web/server.go` (order),
       `internal/web/canary_test.go`, `internal/web/AGENTS.md`  (standard)
       Verify: tests: a panicking route gives 500 with security headers; the request log
       line is at ERROR with the route; the panic value never appears in logs (canary);
       `http.ErrAbortHandler` is re-panicked; a panic after the body started writing doesn't
       append a 500. Breaks: removing the middleware, logging the panic value.
+      Decided during the task: the middleware chain moved to `Server.middleware` so a test
+      can run a panicking route through the full stack. On a recovered panic every header the
+      handler set is cleared (a half-built response might have set a cookie) and the
+      security headers re-applied. The log includes the stack trace (function names and
+      argument words, not string contents; the canary test panics with the canary to check)
+      and `response_started`. Five breaks, one at a time, each caught. The code was written
+      just before its tests rather than after; the breaks confirm the tests bite.
 - [ ] 4. Store read/write pools and `synchronous(NORMAL)` — `internal/store/store.go`,
       `internal/store/store_test.go`, `internal/store/migrate.go`,
       `internal/store/AGENTS.md`, `docs/design.md`  (complex)
