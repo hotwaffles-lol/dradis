@@ -162,7 +162,7 @@ func TestUnknownAssetGivesCleanError(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	rec := httptest.NewRecorder()
-	ts.render(rec, tmpl, page{Title: "x"})
+	ts.render(rec, tmpl, page{Title: "x"}, nil)
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
 	}

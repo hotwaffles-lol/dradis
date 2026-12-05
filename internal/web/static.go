@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -106,6 +107,16 @@ func (sf *staticFiles) url(basePath, name string) (string, error) {
 		return "", fmt.Errorf("no static file %q", name)
 	}
 	return basePath + "/static/" + file.hashed, nil
+}
+
+// urls returns the hashed URL of every file under basePath, sorted.
+func (sf *staticFiles) urls(basePath string) []string {
+	urls := make([]string, 0, len(sf.byHashed))
+	for hashed := range sf.byHashed {
+		urls = append(urls, basePath+"/static/"+hashed)
+	}
+	slices.Sort(urls)
+	return urls
 }
 
 // assetFunc returns the "asset" template function: the hashed URL of a static file, given

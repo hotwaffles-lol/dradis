@@ -123,7 +123,7 @@ func TestWrongHostRejectedWithHeaders(t *testing.T) {
 func TestTemplateValuesAreEscaped(t *testing.T) {
 	ts := newTestServer(t, "")
 	rec := httptest.NewRecorder()
-	ts.render(rec, ts.home, page{Title: "<script>alert(1)</script>"})
+	ts.render(rec, ts.home, page{Title: "<script>alert(1)</script>"}, nil)
 	body := rec.Body.String()
 	if strings.Contains(body, "<script>") {
 		t.Fatalf("unescaped value in page: %s", body)
@@ -139,7 +139,7 @@ func TestBrokenTemplateGivesCleanError(t *testing.T) {
 	broken := template.Must(template.New("layout").Parse(
 		`<p>partial output</p>{{.NoSuchField}}`))
 	rec := httptest.NewRecorder()
-	ts.render(rec, broken, page{Title: "x"})
+	ts.render(rec, broken, page{Title: "x"}, nil)
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
@@ -355,4 +355,77 @@ func TestOversizeChunkedBodyClosesConnection(t *testing.T) {
 	if !resp.Close {
 		t.Error("response doesn't close the connection (no Connection: close)")
 	}
+}
+
+func TestHomePageCacheHeaders(t *testing.T) {
+	forEachBasePath(t, func(t *testing.T, ts *testServer) {
+		rec := ts.get("/")
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", got)
+		}
+		if got := rec.Header().Get(headerCacheOwner); got != fixedCacheOwner {
+			t.Errorf("%s = %q, want %q", headerCacheOwner, got, fixedCacheOwner)
+		}
+		urls := strings.Split(rec.Header().Get(headerAssets), ", ")
+		if len(urls) != len(ts.static.byName) {
+			t.Fatalf("%s lists %d URLs, want one per static file (%d): %q",
+				headerAssets, len(urls), len(ts.static.byName), urls)
+		}
+		for _, u := range urls {
+			path, ok := strings.CutPrefix(u, ts.basePath+"/static/")
+			if !ok {
+				t.Errorf("asset URL %q isn't under %s/static/", u, ts.basePath)
+				continue
+			}
+			got := ts.get("/static/" + path)
+			if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != cacheImmutable {
+				t.Errorf("%s: status %d, Cache-Control %q; want 200, immutable",
+					u, got.Code, got.Header().Get("Cache-Control"))
+			}
+		}
+	})
+}
+
+// Only a successfully rendered page may be cached by the service worker: no other response,
+// and no error, carries its headers.
+func TestCacheHeadersOnlyOnPage(t *testing.T) {
+	forEachBasePath(t, func(t *testing.T, ts *testServer) {
+		responses := map[string]*httptest.ResponseRecorder{
+			"404":     ts.get("/nope"),
+			"healthz": ts.get("/healthz"),
+			"static":  ts.get("/static/app.css"),
+		}
+		req := httptest.NewRequestWithContext(t.Context(), "GET", ts.basePath+"/", nil)
+		req.Host = "evil.example"
+		responses["421"] = httptest.NewRecorder()
+		ts.handler.ServeHTTP(responses["421"], req)
+
+		if ts.basePath != "" {
+			rec := httptest.NewRecorder()
+			ts.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET",
+				ts.basePath, nil))
+			responses["base redirect"] = rec
+		}
+
+		broken := template.Must(template.New("layout").Parse(`{{.NoSuchField}}`))
+		responses["render 500"] = httptest.NewRecorder()
+		ts.render(responses["render 500"], broken, page{Title: "x"}, ts.pageCacheHeaders)
+
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /boom", func(w http.ResponseWriter, r *http.Request) {
+			ts.pageCacheHeaders(w.Header())
+			panic("boom")
+		})
+		responses["panic 500"] = httptest.NewRecorder()
+		ts.middleware(mux).ServeHTTP(responses["panic 500"],
+			httptest.NewRequestWithContext(t.Context(), "GET", "/boom", nil))
+
+		for name, rec := range responses {
+			for _, h := range []string{headerCacheOwner, headerAssets} {
+				if got := rec.Header().Get(h); got != "" {
+					t.Errorf("%s (status %d) has %s: %q", name, rec.Code, h, got)
+				}
+			}
+		}
+	})
 }

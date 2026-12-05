@@ -20,6 +20,20 @@ import (
 // inside that.
 const healthTimeout = 2 * time.Second
 
+// Headers the service worker reads on a page it may cache (docs/design.md, "Page load").
+// assets/sw.js uses the same names.
+const (
+	// headerCacheOwner says whose page this is, as an opaque tag the worker only compares.
+	headerCacheOwner = "Dradis-Cache-Owner"
+	// headerAssets lists every hashed static URL, comma-separated, so the worker can store a
+	// page together with everything it needs.
+	headerAssets = "Dradis-Assets"
+)
+
+// fixedCacheOwner tags every cached page until chunk 3 brings users; then the tag becomes a
+// per-user value that doesn't reveal the user ID, set in pageCacheHeaders.
+const fixedCacheOwner = "owner"
+
 // Pinger is the part of the store the server needs in chunk 1.
 type Pinger interface {
 	Ping(ctx context.Context) error
@@ -37,6 +51,8 @@ type Server struct {
 	logger *slog.Logger
 	home   *template.Template
 	static *staticFiles
+	// assetList is the Dradis-Assets value, built once: the files can't change while running.
+	assetList string
 }
 
 // NewServer hashes the embedded static files and parses the embedded templates; a static
@@ -55,7 +71,10 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, db: db, logger: logger, home: home, static: static}, nil
+	return &Server{
+		cfg: cfg, db: db, logger: logger, home: home, static: static,
+		assetList: strings.Join(static.urls(cfg.BasePath), ", "),
+	}, nil
 }
 
 // Handler returns the complete handler: the routes wrapped in the middleware.
@@ -115,7 +134,19 @@ func (s *Server) routes() []route {
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, s.home, page{Title: "DRADIS"})
+	s.render(w, s.home, page{Title: "DRADIS"}, s.pageCacheHeaders)
+}
+
+// pageCacheHeaders marks a page the service worker may cache. It's the one place that decides
+// the cache owner, so chunk 3 changes only this.
+//
+// no-store keeps the page out of the browser's HTTP cache, so the worker's cache is the only
+// stored copy and its owner checks and wipes reach all of it. (The worker's Cache Storage
+// ignores no-store.) no-cache would gain nothing: the page has no validators to revalidate.
+func (s *Server) pageCacheHeaders(h http.Header) {
+	h.Set("Cache-Control", "no-store")
+	h.Set(headerCacheOwner, fixedCacheOwner)
+	h.Set(headerAssets, s.assetList)
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -134,8 +165,10 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 // render executes tmpl's "layout" into a buffer first, so a failure part-way through sends a
-// clean 500 instead of half a page.
-func (s *Server) render(w http.ResponseWriter, tmpl *template.Template, data page) {
+// clean 500 instead of half a page. setHeaders, if not nil, adds headers to a successful
+// response only, so an error never carries them.
+func (s *Server) render(w http.ResponseWriter, tmpl *template.Template, data page,
+	setHeaders func(http.Header)) {
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
 		// Only the template name: execution errors can quote values from the data, which may
@@ -143,6 +176,9 @@ func (s *Server) render(w http.ResponseWriter, tmpl *template.Template, data pag
 		s.logger.Error("render failed", "template", tmpl.Name())
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
+	}
+	if setHeaders != nil {
+		setHeaders(w.Header())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if _, err := buf.WriteTo(w); err != nil {

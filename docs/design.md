@@ -124,11 +124,34 @@ Any other dependency needs explicit approval.
 Static files have content-hashed names, so a deploy never leaves a stale mix of old and new.
 The service worker keeps the assets referenced by the cached page until a newer page is cached.
 
-**Cache ownership.** The cached page is tagged with the user ID that rendered it. The cache is
-wiped when the user signs out, or when a background refresh returns "not signed in" or a
-different user. After an expired session, the cached page stays visible with a "signed out —
-sign in to refresh" notice rather than silently showing stale data as current. Cached data is
-readable by anyone holding the unlocked device; that is an accepted trade-off for offline use.
+**What the server tells the worker.** A page the worker may cache is sent with these headers
+(`pageCacheHeaders` in `internal/web/server.go`), and nothing else carries them, errors
+included:
+
+- `Cache-Control: no-store`: the worker's cache is the only stored copy of the page, so its
+  owner checks and wipes reach all of it. (Cache Storage ignores `no-store`.)
+- `Dradis-Cache-Owner`: an opaque tag for whose page it is. The worker only compares it.
+- `Dradis-Assets`: every content-hashed static URL, comma-separated. The worker stores these
+  before the page, so a cached page always has its assets, offline and after a deploy.
+
+Static files are served under hashed names with a one-year `immutable` lifetime, and under
+their plain names with `no-cache` and an ETag (`internal/web/static.go`).
+
+**Cache ownership.** The cached page is tagged with an owner value derived from the user who
+rendered it (a fixed `owner` until chunk 3 brings users; then a per-user tag that doesn't
+reveal the user ID, because response headers can end up in proxy logs). The owner comparison
+runs only after the cached page is on screen, so it is a backstop, not the protection:
+
+- **Sign-in and sign-out** (chunk 3) wipe the cache, so the next user never sees the previous
+  one's page. Planned: `Clear-Site-Data: "storage"` on those responses, with a message to the
+  worker as the fallback if Safari doesn't honour it.
+- **A refresh that says "not signed in"** (401, or a redirect from the home URL) wipes the
+  stored copy. The page already on screen stays, with a "signed out, sign in to refresh"
+  notice (chunk 3), rather than silently showing stale data as current.
+- **A refresh for a different owner** wipes the cache before the new page is stored.
+
+Cached data is readable by anyone holding the unlocked device; that is an accepted trade-off
+for offline use.
 
 ### HTTPS
 

@@ -178,12 +178,16 @@ Each task updates the documentation its change makes wrong, in the same commit.
         own commit.
       - The static handler has no logger, so the canary requests for static URLs guard future
         changes; there was nothing to break. Every other break was caught.
-- [ ] 2. Page headers: `pageCacheHeaders` (no-store, owner tag, asset list), header names as
+- [x] 2. Page headers: `pageCacheHeaders` (no-store, owner tag, asset list), header names as
       Go constants — `internal/web/server.go`, `internal/web/server_test.go`; docs:
       `docs/design.md` "Page load" (the header protocol) and "Cache ownership"  (standard)
       Verify: tests at both base paths: the three headers on the home page; every listed URL
       returns 200; none of the headers on 404, 421, a render 500, a recovered-panic 500, the
       base redirect, `/healthz` or static responses.
+      Decided during the task: `render` takes a `setHeaders` function applied only after the
+      template executes, so a render 500 can't carry the page headers (a recovered panic is
+      already covered by `Recover` clearing headers). The asset list is built once in
+      `NewServer`, sorted. Every break caught.
 - [ ] 3. Trusted Types and registration, front-loaded to prove the approach on every engine
       before the worker has logic: CSP directives, `app.js`, a minimal `sw.js` (install and
       activate only), `<base>/sw.js` route, policy-test sink list extended
