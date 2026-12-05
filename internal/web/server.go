@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hotwaffles-lol/dradis/assets"
 	"github.com/hotwaffles-lol/dradis/internal/config"
 	"github.com/hotwaffles-lol/dradis/internal/logging"
-	assets "github.com/hotwaffles-lol/dradis/web"
 )
 
 // healthTimeout bounds the database ping in /healthz, so a wedged database fails the check

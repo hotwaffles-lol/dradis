@@ -76,10 +76,12 @@ carried over from chunk 1's review are done.
       The tools want `golang.org/x/sys` v0.50.0 while DRADIS uses v0.49.0, which is exactly
       the drift the separate module prevents. `tidy-check` checks both modules; CI's Go cache
       keys on both `go.sum` files. Both deliberate breaks failed `make check` as expected.
-- [ ] 2. Rename root `web/` to `assets/` — `assets/`, `internal/web/server.go`,
+- [x] 2. Rename root `web/` to `assets/` — `assets/`, `internal/web/server.go`,
       `docs/design.md`, `internal/web/AGENTS.md`  (simple)
       Verify: `make check`; `grep` finds no stale `web/templates`, `web/static` or
       `dradis/web"` outside the chunk 1 plan (a historical record, left as written).
+      Decided during the task: `docs/design.md`'s layout also lists `tools/`. The policy
+      test walks the whole repo, so it needed no change; its no-files guard still passes.
 - [ ] 3. Panic recovery middleware — `internal/web/middleware.go`,
       `internal/web/middleware_test.go`, `internal/web/server.go` (order),
       `internal/web/canary_test.go`, `internal/web/AGENTS.md`  (standard)

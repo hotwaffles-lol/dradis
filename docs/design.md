@@ -79,10 +79,12 @@ internal/policy/       repo-wide tests enforcing the hard rules (no runtime code
 internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
-web/                   embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
+assets/                embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
+tools/                 separate Go module pinning dev tools (staticcheck, govulncheck)
 ```
 
-`web/` sits at the repo root because `//go:embed` cannot reach parent directories.
+`assets/` sits at the repo root because `//go:embed` cannot reach parent directories. It isn't
+called `web/` so its package name doesn't clash with `internal/web`.
 
 ### Dependencies (approved)
 
