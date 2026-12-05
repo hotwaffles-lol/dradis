@@ -8,6 +8,7 @@ Start here when picking up work. The chunks themselves are defined in
 | # | Chunk | Status | Plan |
 |---|---|---|---|
 | 1 | Skeleton | **Done** (2026-12-05), merged to `main` | [`2026-12-03-01-skeleton.md`](2026-12-03-01-skeleton.md) |
+| 1b | Review fixes | **In progress** | [`2026-12-05-01b-review-fixes.md`](2026-12-05-01b-review-fixes.md) |
 | 2 | Offline shell | **Next.** No plan yet | |
 | 3 | Users and passkey login | Not started | |
 | 4 | Widget contract and layout | Not started | |

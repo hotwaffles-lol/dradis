@@ -1,0 +1,148 @@
+# Chunk 1b: Review fixes
+
+A hardening chunk between chunks 1 and 2, from the post-merge code review on 2026-12-05.
+
+## Goal
+
+The chunk 1 foundations meet common Go practice before more is built on them: a panicking
+handler gives a logged 500 instead of a dropped connection; the database has a single-writer
+pool and a separate read pool; `dradis serve` start-up and shutdown are tested; the root
+package that embeds templates and static files no longer shares the name `web` with
+`internal/web`; CI runs `staticcheck`, `govulncheck`, a `go.mod` tidiness check and a
+cgo-free build; Dependabot keeps Go modules and pinned actions current; and the items
+carried over from chunk 1's review are done.
+
+## Non-goals
+
+- No new queries or tables. The read pool exists but nothing reads from it until chunk 3.
+- No `golangci-lint`: `staticcheck` alone covers the bug-finding checks with one tool.
+
+## Approach
+
+- **Tooling lives in its own module, `tools/go.mod`**, run with
+  `go tool -modfile=tools/go.mod <tool>` (Go 1.24+ `tool` directive). Putting the tools in the
+  main `go.mod` would mix their dependencies into DRADIS's module graph, and Go's version
+  selection could then upgrade a library the binary links (e.g. `golang.org/x/sys`) just
+  because a linter wants a newer one. Tools: `honnef.co/go/tools/cmd/staticcheck`,
+  `golang.org/x/vuln/cmd/govulncheck`. Neither is linked into the binary.
+- **`make check`** gains `staticcheck` and a `go mod tidy -diff` check. `govulncheck` needs
+  the network (it downloads the vulnerability database), so it's a separate `make vuln`,
+  run by CI, not part of the offline `make check`. CI also builds with `CGO_ENABLED=0`,
+  because `-race` needs cgo and so never proves the cgo-free build.
+- **Dependabot**, weekly: `gomod` for `/` and `/tools`, and `github-actions` (bumps the
+  pinned SHAs).
+- **Rename** root `web/` to `assets/` (`package assets`); `internal/web` keeps its name.
+- **Panic recovery middleware** inside the request logger, so the request log line records
+  the 500 and the matched route. It logs a fixed message (the panic value can contain request
+  data, hard rule 4) and re-panics `http.ErrAbortHandler`, which handlers use on purpose to
+  abort a response. If the handler already started writing, it can't send a 500; it lets
+  net/http abort the connection instead of appending an error to half a page.
+- **Store: two `*sql.DB` pools on one file.**
+  - Writer: `SetMaxOpenConns(1)`, `_txlock=immediate`. Writes queue in Go rather than
+    spinning on `busy_timeout`.
+  - Reader: a few connections, `_pragma=query_only(1)` so a write through it fails loudly,
+    and deferred transactions so reads never take the write lock. Opened after the writer has
+    set WAL mode (persistent in the file).
+  - Both: `synchronous(NORMAL)`, `foreign_keys(1)`, `busy_timeout(5000)`. With WAL, NORMAL
+    never corrupts the database; a power cut or OS crash can lose the last few commits, an app
+    crash loses nothing. SQLite's recommendation for WAL.
+  - `Migrate` uses the writer; `Ping` checks both; `Close` closes both (`errors.Join`).
+- **`serve` becomes testable**: config comes in through the lookup func and the listener is
+  created by the caller, so a test can listen on port 0, make a request, cancel, and check a
+  clean exit. Handler contexts derive from a base context (`http.Server.BaseContext`) that is
+  cancelled if graceful shutdown times out, so a handler still running then sees
+  cancellation instead of a closed database.
+- **Carried-over items from chunk 1's review** (`docs/plans/README.md`) are folded in as
+  task 7. Over-limit chunked bodies: `http.MaxBytesReader` can only ask net/http to close the
+  connection when it is given net/http's own `ResponseWriter` (the hook is an unexported
+  method, so the logging wrapper can't forward it). So the body is wrapped by a thin
+  outermost handler, before the request logger, and the declared `Content-Length` 413 check
+  stays where it is.
+- **`Config.BaseURL` by value** (`url.URL`), so copies of `Config` can't share and mutate one
+  URL.
+
+## Tasks
+
+- [ ] 1. Tooling: `tools/go.mod`; `Makefile` targets `lint`, `tidy-check`, `vuln`,
+      `build-nocgo`, with `lint` and `tidy-check` in `check`; CI runs `make check`,
+      `make vuln` and `make build-nocgo`; `.github/dependabot.yml`; fix whatever
+      `staticcheck` reports — `tools/`, `Makefile`, `.github/`, `docs/design.md` (approved
+      dev tools), `AGENTS.md` and `README.md` (commands)  (standard)
+      Verify: `make check`, `make vuln`, `make build-nocgo` pass; `go.mod` unchanged; a
+      deliberate staticcheck violation (unused variable in a test) and an untidy `go.mod`
+      each make `make check` fail. If staticcheck reports more than a handful of findings,
+      stop and report before fixing.
+- [ ] 2. Rename root `web/` to `assets/` — `assets/`, `internal/web/server.go`,
+      `docs/design.md`, `internal/web/AGENTS.md`  (simple)
+      Verify: `make check`; `grep` finds no stale `web/templates`, `web/static` or
+      `dradis/web"` outside the chunk 1 plan (a historical record, left as written).
+- [ ] 3. Panic recovery middleware — `internal/web/middleware.go`,
+      `internal/web/middleware_test.go`, `internal/web/server.go` (order),
+      `internal/web/canary_test.go`, `internal/web/AGENTS.md`  (standard)
+      Verify: tests: a panicking route gives 500 with security headers; the request log
+      line is at ERROR with the route; the panic value never appears in logs (canary);
+      `http.ErrAbortHandler` is re-panicked; a panic after the body started writing doesn't
+      append a 500. Breaks: removing the middleware, logging the panic value.
+- [ ] 4. Store read/write pools and `synchronous(NORMAL)` — `internal/store/store.go`,
+      `internal/store/store_test.go`, `internal/store/migrate.go`,
+      `internal/store/AGENTS.md`, `docs/design.md`  (complex)
+      Verify: tests: every connection in each pool has the expected pragmas (WAL,
+      foreign keys, busy timeout, synchronous=1, query_only on readers only); writer
+      `MaxOpenConnections` is 1; an INSERT through the reader fails; a read transaction
+      doesn't block a concurrent write; `Ping` fails if either pool is closed; a failed
+      ping during `Open` closes the pool and reports both errors. Existing migration tests
+      pass unchanged.
+- [ ] 5. Testable `serve` with shutdown cancellation — `cmd/dradis/main.go`,
+      `cmd/dradis/main_test.go`, `internal/web/limits.go`  (standard)
+      Verify: test: listen on `127.0.0.1:0`, `GET /healthz` with the base URL's Host gives
+      200, cancel the context, `serve` returns nil and logs "stopped". Test: a handler
+      blocked on its request context is cancelled when the shutdown timeout (shortened for
+      the test) expires. Manual: `go run ./cmd/dradis serve`, Ctrl-C exits 0.
+- [ ] 6. Small fixes: `Config.BaseURL` by value; handle the ignored `w.Write` and
+      `file.Close` errors in `internal/web/server.go`; `TestWarnIfDataDirOpen` uses
+      `t.Run` — `internal/config/`, `internal/web/`, `cmd/dradis/`  (simple)
+      Verify: `make check`; `grep` for `_ = ` and bare `.Close()` calls in non-test code
+      finds none unhandled.
+
+- [ ] 7. Carried over from chunk 1's review — `internal/config/`, `cmd/dradis/main.go`,
+      `internal/web/limits.go`, `internal/web/server.go`, `internal/store/store_test.go`,
+      `internal/id/id.go`, `docs/plans/README.md`  (standard)
+      - Warn at startup when the base URL is loopback and its port differs from
+        `DRADIS_LISTEN`'s port. Verify: config tests for match, mismatch, default ports, and
+        non-loopback base URLs (no warning: a proxy may sit in front).
+      - A second Ctrl-C force-quits: `stop()` once the first signal arrives. Verify: manual,
+        start a slow shutdown and press Ctrl-C twice; process exits.
+      - Over-limit chunked bodies close the connection. Verify: test with a real
+        `httptest.Server` sends a chunked body over 1 MiB to a handler that reads it; the
+        response has `Connection: close`. Break: wrap the logging middleware's writer again.
+      - Store test opens a data dir whose path has a space, `%`, `?` and `#`.
+      - `internal/id` builds its validation pattern from `randomLen`.
+      Verify (all): `make check`; carried-over list in `docs/plans/README.md` emptied.
+
+## Risks
+
+- **`go tool -modfile` behaves differently than expected** (e.g. needs the tools module to
+  require DRADIS, or CI caching misses it). Warning sign: task 1's commands fail. Fallback:
+  pin exact versions with `go run pkg@vX.Y.Z` in the Makefile, recorded as a decision.
+- **Two pools on one file surprise later code**, e.g. a write in a read helper. The reader's
+  `query_only` makes that fail loudly in tests rather than silently.
+- **Read-after-write visibility.** A read on the reader pool after a committed write sees it
+  (WAL readers see all commits made before they start), but not a write still inside an
+  open transaction. Chunk 3 code that reads its own uncommitted writes must use the
+  transaction, not the reader. Recorded in `internal/store/AGENTS.md`.
+
+## Decisions
+
+Agreed with the maintainer on 2026-12-05:
+
+- Separate chunk (this one) on branch `chunk-1b-review-fixes`, merged before chunk 2.
+- Split read/write pools now, rather than deferring to chunk 3.
+- `synchronous(NORMAL)`.
+- Rename root `web/` to `assets/`.
+- Adding `staticcheck` and `govulncheck` as dev tools (approved by "address all of these").
+- Run every task straight through and report once at the end (one commit per task still).
+- Fold all five carried-over chunk 1 items in (task 7).
+
+## Open questions
+
+None.
