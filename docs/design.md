@@ -38,15 +38,19 @@ These apply to every chunk and every widget, built-in or community.
 1. **Nothing loads from outside DRADIS.** No CDNs, no third-party scripts, fonts, images or
    API calls from the browser. Third-party data is fetched and processed on the server, then
    rendered by the server or sent to the frontend as data. Enforced by the browser via
-   `Content-Security-Policy: default-src 'self'` with no inline scripts. CSS `url()` and
-   `@import` targets must be relative paths, enforced by the policy test (`internal/policy`).
+   `Content-Security-Policy: default-src 'self'` with no inline scripts. CSS has no `url()`
+   or `@import` for now (the service worker couldn't cache what they load), enforced by the
+   policy test (`internal/policy`).
 2. **Never render HTML that comes from data.**
    - Server: `html/template` escaping only. Its trusted types (`template.HTML` etc.) and the
      non-escaping `text/template` are banned outside a short allowlist, enforced by
      `internal/policy`.
    - Frontend: widget JS builds the DOM with `textContent` / `createElement`. `innerHTML`,
      `outerHTML`, `insertAdjacentHTML` and `document.write` are banned, enforced by the same
-     test; Trusted Types in the CSP where the browser supports it.
+     test, which also bans other string-to-HTML parsers and Trusted Types policies that create
+     HTML or script. The CSP requires Trusted Types (`require-trusted-types-for 'script'`)
+     where the browser supports it, with one allowed policy, `dradis`, which only creates the
+     service worker's URL (`assets/static/app.js`).
    - URLs from users or clients must be `http` or `https`, checked on save.
    - Read-later items store plain text only, never fetched HTML.
    - No inline `style="..."` attributes (blocked by the CSP); widgets use stylesheets or
@@ -79,7 +83,8 @@ internal/policy/       repo-wide tests enforcing the hard rules (no runtime code
 internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
-assets/                embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
+assets/                embedded templates/, static/ (app.js, CSS, icons, widget JS) and
+                       sw.js (served from the base path, which sets its scope)
 tools/                 one Go module per dev tool (golangci-lint, govulncheck, actionlint)
 ```
 
@@ -107,6 +112,9 @@ DRADIS's module graph or binary, or each other's:
 - `golang.org/x/vuln/cmd/govulncheck`, the Go team's vulnerability scanner.
 - `github.com/rhysd/actionlint`, a checker for the GitHub Actions workflows.
 
+JavaScript tests run on Node's built-in test runner (`node --test`), with no npm packages; the
+Node major version is pinned in `.node-version`, and CI installs it with `actions/setup-node`.
+
 Any other dependency needs explicit approval.
 
 ### Page load
@@ -123,11 +131,53 @@ Any other dependency needs explicit approval.
 Static files have content-hashed names, so a deploy never leaves a stale mix of old and new.
 The service worker keeps the assets referenced by the cached page until a newer page is cached.
 
-**Cache ownership.** The cached page is tagged with the user ID that rendered it. The cache is
-wiped when the user signs out, or when a background refresh returns "not signed in" or a
-different user. After an expired session, the cached page stays visible with a "signed out —
-sign in to refresh" notice rather than silently showing stale data as current. Cached data is
-readable by anyone holding the unlocked device; that is an accepted trade-off for offline use.
+**What the server tells the worker.** A page the worker may cache is sent with these headers
+(`pageCacheHeaders` in `internal/web/server.go`), and nothing else carries them, errors
+included:
+
+- `Cache-Control: no-store`: the worker's cache is the only stored copy of the page, so its
+  owner checks and wipes reach all of it. (Cache Storage ignores `no-store`.)
+- `Dradis-Cache-Owner`: an opaque tag for whose page it is. The worker only compares it.
+- `Dradis-Assets`: every content-hashed static URL, comma-separated. The worker stores these
+  before the page, so a cached page always has its assets, offline and after a deploy.
+
+Static files are served under hashed names with a one-year `immutable` lifetime, and under
+their plain names with `no-cache` and an ETag (`internal/web/static.go`).
+
+**What the worker does** (`assets/sw.js`; its scope is the base path):
+
+- It stores the page when it installs, so the second visit is already served from the cache.
+- A navigation to the base path (no query string) gets the saved page at once, exactly as
+  stored, and a refresh in the background. Assets under `static/` come from the cache, falling
+  back to the network. Nothing else is intercepted.
+- A refresh is stored only if it is a plain same-origin 200 HTML page for that URL with both
+  headers. 401 or a redirect means "not signed in": the stored copy is wiped. 404 or 410
+  means DRADIS has moved: the cache is wiped and the worker unregisters itself. Anything else
+  (5xx, 421, offline) leaves the saved page alone. So a hostname DRADIS no longer answers to,
+  but which still reaches it (421), keeps showing its last saved page until the browser's
+  site data is cleared.
+- A cache that can't be read (storage errors) counts as empty: the request goes to the
+  network.
+- Stores run one at a time, in an order that leaves a usable cache if interrupted: wipe on an
+  owner change, add missing assets (all or nothing), put the page, prune unlisted assets.
+- The cache is named after the version and the scope, so DRADIS instances on one host, and
+  other apps, never share or delete each other's caches.
+
+**Cache ownership.** The cached page is tagged with an owner value derived from the user who
+rendered it (a fixed `owner` until chunk 3 brings users; then a per-user tag that doesn't
+reveal the user ID, because response headers can end up in proxy logs). The owner comparison
+runs only after the cached page is on screen, so it is a backstop, not the protection:
+
+- **Sign-in and sign-out** (chunk 3) wipe the cache, so the next user never sees the previous
+  one's page. Planned: `Clear-Site-Data: "storage"` on those responses, with a message to the
+  worker as the fallback if Safari doesn't honour it.
+- **A refresh that says "not signed in"** (401, or a redirect from the home URL) wipes the
+  stored copy. The page already on screen stays, with a "signed out, sign in to refresh"
+  notice (chunk 3), rather than silently showing stale data as current.
+- **A refresh for a different owner** wipes the cache before the new page is stored.
+
+Cached data is readable by anyone holding the unlocked device; that is an accepted trade-off
+for offline use.
 
 ### HTTPS
 
@@ -164,10 +214,18 @@ exactly with browsers' `Host` headers, and its path becomes `BasePath`.
 - Tests for routing, links and logging run both at the root and under a base path.
 
 **Security caveat (documented for self-hosters):** the browser's security boundary is the
-origin (scheme + host), not the path. Under a sub-path, every other app on the same host can
-make requests to DRADIS with the user's cookies and can read its offline cache, which is
-per-origin. Only use a sub-path if you trust every other app on that host; a dedicated
-subdomain is the recommended setup.
+origin (scheme + host), not the path. Under a sub-path, any script from another app on the
+same host can:
+
+- make requests to DRADIS with the user's cookies;
+- read DRADIS's offline cache, and write to it, planting a page the service worker then
+  shows before anything comes from the network;
+- register its own service worker over DRADIS's path (a worker at `/sw.js` may claim
+  `/dradis/`), replacing DRADIS's. A worker that never loads DRADIS's page keeps control even
+  after the other app is fixed.
+
+Only use a sub-path if you trust every other app on that host; a dedicated subdomain is the
+recommended setup.
 
 ### Client IP and proxies
 
@@ -351,7 +409,7 @@ All server-side fetches go through one hardened client:
 
 - Session cookies: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path` = base path.
 - Host and Origin checks (above).
-- Strict CSP, no inline scripts; `Cross-Origin-Opener-Policy: same-origin`,
+- Strict CSP, no inline scripts, Trusted Types required; `Cross-Origin-Opener-Policy: same-origin`,
   `Permissions-Policy` denying unused features, `Referrer-Policy: no-referrer`.
 - Tokens, invite links and session IDs stored only as hashes.
 - Data directory created `0700`, database file `0600`; startup warns if an existing data
@@ -419,10 +477,11 @@ file while the server runs is not safe in WAL mode.
 
 | Risk | Mitigation |
 |---|---|
-| iOS clears offline data for home-screen apps unused for weeks | Page still loads from the server and the cache rebuilds. Test early (chunk 2). |
+| iOS clears offline data for home-screen apps unused for weeks, and Safari tabs clear a site's storage (worker and cache) after about 7 days of browsing without a visit | Page still loads from the server and the cache rebuilds. Tested on an iPhone in chunk 2. |
 | Passkeys in iPhone home-screen apps (separate cookies, quirks) | Test on a real device in chunk 3 before building on top. |
-| Cached page shows stale widgets after editing on another device | Background refresh fixes it within seconds. |
-| Cached page shown to the wrong user on a shared device | Cache tagged with user ID and wiped on sign-out, expiry or user change. |
+| Cached page shows stale widgets after editing on another device | The background refresh saves the new page for the next visit; widget refresh (chunk 4) updates the page on screen within seconds. |
+| A reverse proxy answers 404 while DRADIS restarts (Traefik with Docker does) | The worker reads that as "DRADIS has moved": it deletes the offline copy and unregisters. The next online visit registers it and saves the page again. Accepted; noted for chunk 8's deployment docs. |
+| Cached page shown to the wrong user on a shared device | The cache is wiped on sign-in and sign-out (chunk 3) and when a refresh says "not signed in". The owner tag is only a backstop: it is compared after the saved page is already on screen. See "Cache ownership". |
 | Widget contract fixed before plugins prove it wrong | Unstable until chunk 9, versioned after. |
 | Self-hosters misconfigure (network mode exposed, no HTTPS) | Host/Origin checks, startup warnings, documented safe setups. |
 | Private data leaks into logs as code grows | Redacting types plus the canary test in CI. |

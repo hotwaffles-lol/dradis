@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"html/template"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -21,33 +20,76 @@ import (
 // inside that.
 const healthTimeout = 2 * time.Second
 
+// Headers the service worker reads on a page it may cache (docs/design.md, "Page load").
+// assets/sw.js uses the same names.
+const (
+	// headerCacheOwner says whose page this is, as an opaque tag the worker only compares.
+	headerCacheOwner = "Dradis-Cache-Owner"
+	// headerAssets lists every hashed static URL, comma-separated, so the worker can store a
+	// page together with everything it needs.
+	headerAssets = "Dradis-Assets"
+)
+
+// fixedCacheOwner tags every cached page until chunk 3 brings users; then the tag becomes a
+// per-user value that doesn't reveal the user ID, set in pageCacheHeaders.
+const fixedCacheOwner = "owner"
+
 // Pinger is the part of the store the server needs in chunk 1.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// page is the data every page template receives.
+// page is the data every page template receives. Use newPage, which fills in the fields
+// every page shares.
 type page struct {
 	Title string
+	// ThemeLight and ThemeDark are the browser UI colours for each colour scheme.
+	ThemeLight, ThemeDark string
+}
+
+func newPage(title string) page {
+	return page{Title: title, ThemeLight: colorLight, ThemeDark: colorDark}
 }
 
 // Server serves DRADIS's pages, static assets and health check.
 type Server struct {
-	cfg    config.Config
-	db     Pinger
-	logger *slog.Logger
-	home   *template.Template
+	cfg      config.Config
+	db       Pinger
+	logger   *slog.Logger
+	home     *template.Template
+	static   *staticFiles
+	worker   *staticFile
+	manifest *staticFile
+	// assetList is the Dradis-Assets value, built once: the files can't change while running.
+	assetList string
 }
 
-// NewServer parses the embedded templates; a template that doesn't parse stops startup.
+// NewServer hashes the embedded static files and parses the embedded templates; a static
+// file with a bad name or a template that doesn't parse stops startup.
 func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, error) {
+	static, err := loadStatic(assets.Static())
+	if err != nil {
+		return nil, err
+	}
 	home, err := template.New("home").
-		Funcs(template.FuncMap{"path": pathFunc(cfg.BasePath)}).
+		Funcs(template.FuncMap{
+			"path":  pathFunc(cfg.BasePath),
+			"asset": static.assetFunc(cfg.BasePath),
+		}).
 		ParseFS(assets.Templates(), "layout.html", "home.html")
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, db: db, logger: logger, home: home}, nil
+	manifest, err := buildManifest(cfg.BasePath, static)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		cfg: cfg, db: db, logger: logger, home: home, static: static,
+		worker:    newStaticFile("sw.js", assets.ServiceWorker()),
+		manifest:  newStaticFile("manifest.webmanifest", manifest),
+		assetList: strings.Join(static.urls(cfg.BasePath), ", "),
+	}, nil
 }
 
 // Handler returns the complete handler: the routes wrapped in the middleware.
@@ -95,7 +137,10 @@ func (s *Server) routes() []route {
 	base := s.cfg.BasePath
 	routes := []route{
 		{"GET " + base + "/{$}", http.HandlerFunc(s.handleHome)},
-		{"GET " + base + "/static/", http.StripPrefix(base+"/static", staticHandler())},
+		{"GET " + base + "/static/{file...}", s.static},
+		{"GET " + base + "/sw.js", fileHandler(s.worker, "text/javascript; charset=utf-8")},
+		{"GET " + base + "/manifest.webmanifest",
+			fileHandler(s.manifest, "application/manifest+json")},
 		{"GET " + base + "/healthz", http.HandlerFunc(s.handleHealthz)},
 	}
 	if base != "" {
@@ -107,7 +152,19 @@ func (s *Server) routes() []route {
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, s.home, page{Title: "DRADIS"})
+	s.render(w, s.home, newPage(appName), s.pageCacheHeaders)
+}
+
+// pageCacheHeaders marks a page the service worker may cache. It's the one place that decides
+// the cache owner, so chunk 3 changes only this.
+//
+// no-store keeps the page out of the browser's HTTP cache, so the worker's cache is the only
+// stored copy and its owner checks and wipes reach all of it. (The worker's Cache Storage
+// ignores no-store.) no-cache would gain nothing: the page has no validators to revalidate.
+func (s *Server) pageCacheHeaders(h http.Header) {
+	h.Set("Cache-Control", cacheNever)
+	h.Set(headerCacheOwner, fixedCacheOwner)
+	h.Set(headerAssets, s.assetList)
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -126,8 +183,10 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 // render executes tmpl's "layout" into a buffer first, so a failure part-way through sends a
-// clean 500 instead of half a page.
-func (s *Server) render(w http.ResponseWriter, tmpl *template.Template, data page) {
+// clean 500 instead of half a page. setHeaders, if not nil, adds headers to a successful
+// response only, so an error never carries them.
+func (s *Server) render(w http.ResponseWriter, tmpl *template.Template, data page,
+	setHeaders func(http.Header)) {
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
 		// Only the template name: execution errors can quote values from the data, which may
@@ -135,6 +194,9 @@ func (s *Server) render(w http.ResponseWriter, tmpl *template.Template, data pag
 		s.logger.Error("render failed", "template", tmpl.Name())
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
+	}
+	if setHeaders != nil {
+		setHeaders(w.Header())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if _, err := buf.WriteTo(w); err != nil {
@@ -152,27 +214,4 @@ func pathFunc(basePath string) func(string) (string, error) {
 		}
 		return basePath + p, nil
 	}
-}
-
-// staticHandler serves the embedded static files, without directory listings.
-func staticHandler() http.Handler {
-	return http.FileServerFS(filesOnly{assets.Static()})
-}
-
-// filesOnly hides directories, so the file server returns 404 instead of a listing.
-type filesOnly struct{ fsys fs.FS }
-
-func (f filesOnly) Open(name string) (fs.File, error) {
-	file, err := f.fsys.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	if info.IsDir() {
-		return nil, errors.Join(fs.ErrNotExist, file.Close())
-	}
-	return file, nil
 }

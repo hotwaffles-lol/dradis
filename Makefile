@@ -1,6 +1,6 @@
 # Developer commands. `make check` is what CI runs; run it before every commit.
 
-.PHONY: check fmt-check vet lint actionlint tidy-check test vuln fuzz build-nocgo fmt build
+.PHONY: check fmt-check vet lint actionlint tidy-check test test-js vuln fuzz build-nocgo fmt build
 
 # Each dev tool is pinned in its own module, tools/<name>/go.mod, so its dependencies never
 # affect DRADIS's module graph or another tool's (golangci-lint and actionlint need
@@ -9,7 +9,7 @@ tool = go tool -modfile=tools/$(1)/go.mod $(1)
 # Only directories holding a go.mod, so a stray file under tools/ can't break tidy-check.
 TOOL_DIRS = $(patsubst %/go.mod,%,$(wildcard tools/*/go.mod))
 
-check: fmt-check vet lint actionlint tidy-check test
+check: fmt-check vet lint actionlint tidy-check test test-js
 
 # gofmt -l always exits 0, so fail if it lists any file.
 fmt-check:
@@ -37,6 +37,14 @@ tidy-check:
 # -race needs cgo and a C compiler (Xcode Command Line Tools on macOS).
 test:
 	go test -race ./...
+
+# The service worker's tests (assets/*_test.mjs), with Node's built-in test runner and no npm
+# packages. The Node version CI uses is in .node-version.
+test-js:
+	@command -v node >/dev/null 2>&1 || { \
+		echo "node not found: install Node (major version in .node-version) to run the"; \
+		echo "JavaScript tests"; exit 1; }
+	node --test 'assets/*_test.mjs'
 
 # Not part of check: it downloads the Go vulnerability database, and check works offline.
 vuln:

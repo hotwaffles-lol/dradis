@@ -42,9 +42,13 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 			for _, path := range []string{
 				b + "/?q=" + logCanary,
 				b + "/static/app.css?" + logCanary,
+				b + "/static/" + srv.static.byName["app.css"].hashed + "?" + logCanary,
+				b + "/static/app." + logCanary + ".css",
 				b + "/static/" + logCanary + ".css",
 				b + "/static/",
 				b + "/healthz?q=" + logCanary,
+				b + "/sw.js?" + logCanary,
+				b + "/manifest.webmanifest?" + logCanary,
 				b + "/" + logCanary,
 				"/" + logCanary + "/",
 			} {
@@ -63,7 +67,7 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 			// call can't leak the canary here; TestBrokenTemplateGivesCleanError checks that
 			// the error text itself is never logged.
 			broken := template.Must(template.New("layout").Parse(`{{.Title}}{{.NoSuchField}}`))
-			srv.render(httptest.NewRecorder(), broken, page{Title: logCanary})
+			srv.render(httptest.NewRecorder(), broken, page{Title: logCanary}, nil)
 			NewHTTPServer("127.0.0.1:0", handler, srv.logger).ErrorLog.Printf(
 				"http: panic serving 203.0.113.5:4000: %s", logCanary)
 			panicking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

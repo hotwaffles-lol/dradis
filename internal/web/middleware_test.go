@@ -72,7 +72,8 @@ func TestSecurityHeaders(t *testing.T) {
 
 	want := map[string]string{
 		"Content-Security-Policy": "default-src 'self'; base-uri 'none'; " +
-			"form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+			"form-action 'self'; frame-ancestors 'none'; object-src 'none'; " +
+			"require-trusted-types-for 'script'; trusted-types dradis",
 		"X-Content-Type-Options":     "nosniff",
 		"Referrer-Policy":            "no-referrer",
 		"Cross-Origin-Opener-Policy": "same-origin",

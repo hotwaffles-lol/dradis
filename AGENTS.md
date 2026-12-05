@@ -47,7 +47,7 @@ source of truth:
 6. IDs in URLs are unguessable (`internal/id`).
 
 Rules 1 and 2 are checked across the repo by `internal/policy` (trusted template types,
-`text/template`, JS HTML sinks, non-relative CSS URLs). If it fails, fix the code; exceptions
+`text/template`, JS HTML sinks, CSS `url()` and `@import`). If it fails, fix the code; exceptions
 need the maintainer's approval.
 
 ## How work is done
@@ -137,6 +137,10 @@ approval.
   on purpose and confirm it fails. Fuzz tests (`FuzzX`) for parsers of untrusted input; add
   each new target to `make fuzz` in the `Makefile`.
   (review; lint: depguard bans test frameworks)
+- **JavaScript tests** use Node's built-in `node:test` and `node:assert` only, no npm
+  packages and no `package.json`. They live beside the code in `assets/` as `*_test.mjs`,
+  outside the embedded `static/` and `templates/` directories, so they're never served.
+  `make test-js` runs them, as part of `make check`. (review)
 - **Generics** only for code that is genuinely identical across several types. Never add a
   type parameter in case it's needed later. (review)
 
@@ -162,7 +166,8 @@ approval.
 
 ```sh
 make check        # gofmt, go vet, golangci-lint, actionlint, go.mod tidiness,
-                  # go test -race: before every commit; CI runs the same
+                  # go test -race, JS tests: before every commit; CI runs the same
+make test-js      # the service worker's tests, with Node's built-in test runner
 make vuln         # govulncheck (needs the network); CI runs it
 make fuzz         # run every fuzz target for FUZZTIME (default 30s); seeds run in check
 make build-nocgo  # proves the binary builds without a C compiler; CI runs it
@@ -170,7 +175,8 @@ make fmt          # gofmt -w .
 make build        # ./dradis
 ```
 
-`-race` needs a C compiler (Xcode Command Line Tools on macOS). Each dev tool is pinned in its
+`-race` needs a C compiler (Xcode Command Line Tools on macOS). `make test-js` needs Node, of
+the major version in `.node-version`. Each dev tool is pinned in its
 own module, `tools/<name>/go.mod`, so its dependencies never change DRADIS's or another
 tool's; `make` runs it with `go tool -modfile=tools/<name>/go.mod <name>`. Update one with
 `cd tools/<name> && go get -tool <module>@latest && go mod tidy`. To add a tool, create
