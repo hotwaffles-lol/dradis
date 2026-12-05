@@ -291,9 +291,12 @@ Each task updates the documentation its change makes wrong, in the same commit.
       Decided during the task: also corrected the "stale widgets" risk row, which said the
       background refresh fixes the page within seconds; it only saves the page for the next
       visit until chunk 4's widget refresh.
-- [ ] 8. Manual verification with the maintainer, results recorded in the Outcome — checklist
+- [x] 8. Manual verification with the maintainer, results recorded in the Outcome — checklist
       below  (standard)
       Verify: every item passes or is recorded as a known limit with a reason.
+      Differed from the plan: the deploy, cache-name bump and removal checks were run once, in
+      Chrome at the root path, not in every browser at both base paths. They exercise the
+      worker's own logic, which is the same in every engine, and the JS tests cover it.
 - [ ] 9. Finish: `README.md` (installing on iPhone, HTTPS needed for offline, removing a test
       worker), carried-over items in `docs/plans/README.md`, code review, Outcome, status table
       (simple)
@@ -377,3 +380,39 @@ Safari Develop > Service Workers).
 ## Open questions
 
 None.
+
+## Outcome
+
+### Manual verification (task 8, 2026-12-05)
+
+Run by the maintainer on macOS (Chrome, Safari, Firefox) and an iPhone, against the task 6
+build. Every item passed or is a known limit.
+
+- **Chrome, root and `/dradis`:** first visit then offline reload shows the styled page;
+  repeat visits serve the page and assets from the worker; with the HTTP cache disabled and
+  offline, the page still has its styles; the cached page carries the CSP with
+  `trusted-types dradis`. Each scope gets its own cache (`dradis-v1 <scope>`).
+- **Server stopped (not the DevTools switch):** the saved page is shown; `/?x=1` fails, as
+  only the exact scope URL is answered.
+- **Deploy** (a build with a red heading): the first reload shows the old page, the second the
+  new one; the cache then held the new `app.<hash>.css` and the old one was pruned.
+- **Cache-name bump** (`dradis-v2`): the new worker installed and activated with none
+  waiting; only `dradis-v2 <scope>` remained, holding the page, app.js, app.css and the three
+  icons.
+- **DRADIS removed** (404 at the scope): the first reload showed the saved page; the worker
+  then deleted its cache and unregistered; the next reload showed the 404.
+- **Safari and Firefox (root):** load, and load offline with the server stopped.
+- **Firefox private window:** no worker; the page works online and doesn't load offline.
+- **Plain http on a LAN IP:** the page works, no worker.
+- **iPhone over `tailscale serve`:** added to the home screen with the icon, opens standalone,
+  and after a force-quit launches offline (airplane mode) with the cached page.
+
+Known limits, recorded:
+
+- `/dradis` without the trailing slash fails offline in Chrome (it didn't keep the 301). The
+  manifest's `start_url` has the slash, so the home-screen app is unaffected.
+- Offline, each page load logs a failed `manifest.webmanifest` request: the browser fetches it
+  on every load and the worker caches only the page and `static/`. Harmless; installed apps
+  keep the manifest read at install time.
+- Offline, the worker logs "page refresh failed (offline?)" as a warning: expected.
+- After DRADIS is removed, the browser's own `sw.js` update check logs a 404: expected.
