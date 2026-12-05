@@ -18,6 +18,20 @@ for changing it.
 - The log canary test (`canary_test.go`) fails if a route in `routes()` is never requested.
   Add a request for each new route there, with the canary in whatever the route reads.
 
+## Service worker
+
+`assets/sw.js` caches the home page and its assets; `docs/design.md` "Page load" describes
+it, and `assets/sw_test.mjs` tests it. It depends on the page headers set in
+`pageCacheHeaders` (`server.go`): keep the header names in step with the constants at the top
+of `sw.js`.
+
+If a released worker or its cache goes bad, the recovery levers, mildest first:
+
+1. Bump `CACHE_VERSION` in `sw.js`; `activate` deletes the old cache.
+2. Send `Clear-Site-Data: "storage"` on a response, which removes the cache and the worker.
+3. Last resort: ship a `sw.js` that deletes its caches and calls
+   `self.registration.unregister()`.
+
 ## Middleware
 
 Order, outermost first: body cap → request log → panic recovery → security headers → Host

@@ -144,6 +144,21 @@ included:
 Static files are served under hashed names with a one-year `immutable` lifetime, and under
 their plain names with `no-cache` and an ETag (`internal/web/static.go`).
 
+**What the worker does** (`assets/sw.js`; its scope is the base path):
+
+- It stores the page when it installs, so the second visit is already served from the cache.
+- A navigation to the base path (no query string) gets the saved page at once, exactly as
+  stored, and a refresh in the background. Assets under `static/` come from the cache, falling
+  back to the network. Nothing else is intercepted.
+- A refresh is stored only if it is a plain same-origin 200 HTML page for that URL with both
+  headers. 401 or a redirect means "not signed in": the stored copy is wiped. 404 or 410
+  means DRADIS has moved: the cache is wiped and the worker unregisters itself. Anything else
+  (5xx, 421, offline) leaves the saved page alone.
+- Stores run one at a time, in an order that leaves a usable cache if interrupted: wipe on an
+  owner change, add missing assets (all or nothing), put the page, prune unlisted assets.
+- The cache is named after the version and the scope, so DRADIS instances on one host, and
+  other apps, never share or delete each other's caches.
+
 **Cache ownership.** The cached page is tagged with an owner value derived from the user who
 rendered it (a fixed `owner` until chunk 3 brings users; then a per-user tag that doesn't
 reveal the user ID, because response headers can end up in proxy logs). The owner comparison

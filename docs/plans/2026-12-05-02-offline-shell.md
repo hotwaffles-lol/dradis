@@ -237,7 +237,7 @@ Each task updates the documentation its change makes wrong, in the same commit.
       `.mjs`. Breaking `skipWaiting` or `clients.claim` fails `make test-js` and `make check`;
       `make test-js` without Node fails with the message. CI passed with the Node step; its log
       shows both JS tests ran.
-- [ ] 5. Service worker logic: navigation handling, install-time store, cached-asset serving,
+- [x] 5. Service worker logic: navigation handling, install-time store, cached-asset serving,
       response classification (store / not signed in / gone / leave), serialised store with
       owner wipe and pruning, scoped cache name and cleanup — `assets/sw.js`,
       `assets/sw_test.mjs`; docs: `docs/design.md` "Page load" and "Cache ownership",
@@ -251,6 +251,15 @@ Each task updates the documentation its change makes wrong, in the same commit.
       app's cache and another scope's cache survive `activate`; non-navigation and
       query-string requests untouched; an offline refresh leaves the cache intact. Break each
       rule once.
+      Decided during the task:
+      - The background refresh fetches the scope URL with `redirect: 'manual'` rather than
+        re-using the navigation request, so install and navigation share one path.
+      - `Dradis-Assets` entries outside `<scope>static/` (another origin, another path) are
+        ignored, so a bad header can't make the worker cache anything else.
+      - 23 JS tests. Node's `Response.clone()` drops fields set on an instance (a browser's
+        keeps them), so the test helper patches `clone`; it was a harness bug, not a worker
+        bug. 25 breaks, each caught once the activate test gained a foreign cache whose name
+        ends with the scope (the first run missed dropping the `dradis-` prefix check).
 - [ ] 6. Home-screen app: manifest route, colour constants, icons and their generator, layout
       tags (manifest link, `apple-touch-icon`, two `theme-color` with `media`,
       `apple-mobile-web-app-status-bar-style`) — `internal/web/manifest.go`,
