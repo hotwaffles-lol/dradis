@@ -283,11 +283,14 @@ Each task updates the documentation its change makes wrong, in the same commit.
         pages by `newPage`; app.css and the icon code repeat them, with comments to keep the
         three in step.
       - Nine breaks, each caught.
-- [ ] 7. Design doc: the sub-path caveat strengthened (a co-tenant app can write DRADIS's
+- [x] 7. Design doc: the sub-path caveat strengthened (a co-tenant app can write DRADIS's
       cache and register a worker over its scope, not only read it); Safari's storage limits
       in Risks; the Risks row on shared devices matched to Cache ownership — `docs/design.md`
       (simple)
       Verify: each statement checked against the code and this plan.
+      Decided during the task: also corrected the "stale widgets" risk row, which said the
+      background refresh fixes the page within seconds; it only saves the page for the next
+      visit until chunk 4's widget refresh.
 - [ ] 8. Manual verification with the maintainer, results recorded in the Outcome — checklist
       below  (standard)
       Verify: every item passes or is recorded as a known limit with a reason.

@@ -210,10 +210,18 @@ exactly with browsers' `Host` headers, and its path becomes `BasePath`.
 - Tests for routing, links and logging run both at the root and under a base path.
 
 **Security caveat (documented for self-hosters):** the browser's security boundary is the
-origin (scheme + host), not the path. Under a sub-path, every other app on the same host can
-make requests to DRADIS with the user's cookies and can read its offline cache, which is
-per-origin. Only use a sub-path if you trust every other app on that host; a dedicated
-subdomain is the recommended setup.
+origin (scheme + host), not the path. Under a sub-path, any script from another app on the
+same host can:
+
+- make requests to DRADIS with the user's cookies;
+- read DRADIS's offline cache, and write to it, planting a page the service worker then
+  shows before anything comes from the network;
+- register its own service worker over DRADIS's path (a worker at `/sw.js` may claim
+  `/dradis/`), replacing DRADIS's. A worker that never loads DRADIS's page keeps control even
+  after the other app is fixed.
+
+Only use a sub-path if you trust every other app on that host; a dedicated subdomain is the
+recommended setup.
 
 ### Client IP and proxies
 
@@ -465,10 +473,10 @@ file while the server runs is not safe in WAL mode.
 
 | Risk | Mitigation |
 |---|---|
-| iOS clears offline data for home-screen apps unused for weeks | Page still loads from the server and the cache rebuilds. Test early (chunk 2). |
+| iOS clears offline data for home-screen apps unused for weeks, and Safari tabs clear a site's storage (worker and cache) after about 7 days of browsing without a visit | Page still loads from the server and the cache rebuilds. Tested on an iPhone in chunk 2. |
 | Passkeys in iPhone home-screen apps (separate cookies, quirks) | Test on a real device in chunk 3 before building on top. |
-| Cached page shows stale widgets after editing on another device | Background refresh fixes it within seconds. |
-| Cached page shown to the wrong user on a shared device | Cache tagged with user ID and wiped on sign-out, expiry or user change. |
+| Cached page shows stale widgets after editing on another device | The background refresh saves the new page for the next visit; widget refresh (chunk 4) updates the page on screen within seconds. |
+| Cached page shown to the wrong user on a shared device | The cache is wiped on sign-in and sign-out (chunk 3) and when a refresh says "not signed in". The owner tag is only a backstop: it is compared after the saved page is already on screen. See "Cache ownership". |
 | Widget contract fixed before plugins prove it wrong | Unstable until chunk 9, versioned after. |
 | Self-hosters misconfigure (network mode exposed, no HTTPS) | Host/Origin checks, startup warnings, documented safe setups. |
 | Private data leaks into logs as code grows | Redacting types plus the canary test in CI. |
