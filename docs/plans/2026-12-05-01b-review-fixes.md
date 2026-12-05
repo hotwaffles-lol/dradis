@@ -111,12 +111,19 @@ carried over from chunk 1's review are done.
       provoking a failed ping, a test opens a corrupt database file and expects an error.
       Six breaks, one at a time, each caught. `internal/store/AGENTS.md` records the
       single-connection deadlock rule (never use `s.write` inside a transaction on it).
-- [ ] 5. Testable `serve` with shutdown cancellation — `cmd/dradis/main.go`,
+- [x] 5. Testable `serve` with shutdown cancellation — `cmd/dradis/main.go`,
       `cmd/dradis/main_test.go`, `internal/web/limits.go`  (standard)
       Verify: test: listen on `127.0.0.1:0`, `GET /healthz` with the base URL's Host gives
       200, cancel the context, `serve` returns nil and logs "stopped". Test: a handler
       blocked on its request context is cancelled when the shutdown timeout (shortened for
       the test) expires. Manual: `go run ./cmd/dradis serve`, Ctrl-C exits 0.
+      Decided during the task: `run` loads config and listens; `serve` takes the config and
+      listener; the HTTP lifecycle is split into `serveHTTP` so the cancellation test can use
+      a blocking handler. A failed `config.Load` now logs "invalid configuration" rather than
+      "dradis stopped with an error". The cancellation test POSTs an unread body, because
+      for a plain GET, closing the connection alone would cancel the context and the test
+      couldn't tell whether `BaseContext` works. Four breaks, each caught. Manual run:
+      `/healthz` 200, SIGINT logs "stopped", a port clash exits 1 with "can't listen".
 - [ ] 6. Small fixes: `Config.BaseURL` by value; handle the ignored `w.Write` and
       `file.Close` errors in `internal/web/server.go`; `TestWarnIfDataDirOpen` uses
       `t.Run` — `internal/config/`, `internal/web/`, `cmd/dradis/`  (simple)

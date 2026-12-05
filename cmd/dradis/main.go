@@ -49,27 +49,36 @@ func run(args []string, stderr io.Writer) int {
 	logger := logging.New(stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := serve(ctx, logger); err != nil {
+
+	cfg, err := config.Load(os.LookupEnv)
+	if err != nil {
+		logger.Error("invalid configuration", "error", err)
+		return exitError
+	}
+	// Listen before anything else, so a port already in use fails startup cleanly.
+	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		logger.Error("can't listen", "error", err)
+		return exitError
+	}
+	if err := serve(ctx, logger, cfg, listener, shutdownTimeout); err != nil {
 		logger.Error("dradis stopped with an error", "error", err)
 		return exitError
 	}
 	return exitOK
 }
 
-// serve runs the server until ctx is cancelled, then shuts down gracefully: stop accepting
-// connections, let in-flight requests finish, then close the database.
-func serve(ctx context.Context, logger *slog.Logger) error {
-	cfg, err := config.Load(os.LookupEnv)
-	if err != nil {
-		return err
-	}
+// serve runs the server on listener until ctx is cancelled, then shuts down gracefully and
+// closes the database. It closes listener.
+func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, listener net.Listener,
+	shutdownTimeout time.Duration) error {
 	for _, warning := range cfg.Warnings() {
 		logger.Warn(warning)
 	}
 
 	db, err := store.Open(cfg.DataDir)
 	if err != nil {
-		return err
+		return errors.Join(err, listener.Close())
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
@@ -80,17 +89,28 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 
 	app, err := web.NewServer(cfg, db, logger)
 	if err != nil {
-		return fmt.Errorf("load templates: %w", err)
-	}
-	httpServer := web.NewHTTPServer(cfg.ListenAddr, app.Handler(), logger)
-
-	// Listen before logging "listening", so a port already in use fails startup cleanly.
-	listener, err := net.Listen("tcp", cfg.ListenAddr)
-	if err != nil {
-		return err
+		return errors.Join(fmt.Errorf("load templates: %w", err), listener.Close())
 	}
 	logger.Info("listening", "addr", listener.Addr().String(),
 		"base_url", cfg.BaseURL.String(), "data_dir", cfg.DataDir)
+	return serveHTTP(ctx, logger, listener, app.Handler(), shutdownTimeout)
+}
+
+// serveHTTP serves handler on listener until ctx is cancelled, then stops accepting
+// connections and waits up to shutdownTimeout for in-flight requests.
+//
+// If they don't finish in time, their request contexts are cancelled and their connections
+// closed, so handlers waiting on the database or the network give up before the caller
+// closes the database. Go can't stop a goroutine from outside, so a handler that ignores
+// its context can still be running when this returns.
+func serveHTTP(ctx context.Context, logger *slog.Logger, listener net.Listener,
+	handler http.Handler, shutdownTimeout time.Duration) error {
+	// Every request context derives from this, so cancelling it reaches every handler. The
+	// deferred cancel runs before serveHTTP returns, so before the caller closes the database.
+	handlerCtx, cancelHandlers := context.WithCancel(context.Background())
+	defer cancelHandlers()
+	httpServer := web.NewHTTPServer(listener.Addr().String(), handler, logger)
+	httpServer.BaseContext = func(net.Listener) context.Context { return handlerCtx }
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()
@@ -105,7 +125,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+		return errors.Join(fmt.Errorf("shutdown: %w", err), httpServer.Close())
 	}
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
 		return err
