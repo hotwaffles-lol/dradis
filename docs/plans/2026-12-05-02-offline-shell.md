@@ -235,7 +235,8 @@ Each task updates the documentation its change makes wrong, in the same commit.
       entry already covers it). The harness loads `sw.js` into a `vm` context per test with a
       stub `self` and Node's own `Request`/`Response`/`Headers`. `.editorconfig` covers
       `.mjs`. Breaking `skipWaiting` or `clients.claim` fails `make test-js` and `make check`;
-      `make test-js` without Node fails with the message. CI result recorded after the push.
+      `make test-js` without Node fails with the message. CI passed with the Node step; its log
+      shows both JS tests ran.
 - [ ] 5. Service worker logic: navigation handling, install-time store, cached-asset serving,
       response classification (store / not signed in / gone / leave), serialised store with
       owner wipe and pruning, scoped cache name and cleanup — `assets/sw.js`,
