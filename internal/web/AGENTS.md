@@ -1,0 +1,27 @@
+# internal/web
+
+How the package works is in its doc comments (`go doc ./internal/web`). These are the rules
+for changing it.
+
+## Routes
+
+- Add every route to `Server.routes()`, with the base path in its pattern
+  (`"GET " + base + "/x"`). Don't wrap the mux in `http.StripPrefix`: it hands handlers a
+  copy of the request, so the request log can't see the matched pattern.
+- Links in templates go through `{{path "/x"}}`; never hard-code a leading `/`
+  (`internal/policy` and `web/embed_test.go` check this).
+- Test new routes under both base paths (`forEachBasePath` in `server_test.go`).
+- The log canary test (`canary_test.go`) fails if a route in `routes()` is never requested.
+  Add a request for each new route there, with the canary in whatever the route reads.
+
+## Middleware
+
+Order, outermost first: request log → security headers → Host check → body limit → routes.
+Security headers sit outside the Host check so rejections carry them. Changing the order
+means updating `Server.Handler`'s doc comment and the tests that pin it.
+
+## Logging
+
+Never log anything from the request (path, query, headers, cookies, body, Host) or an error
+that might quote it. Log a fixed message and IDs instead. The canary test catches most
+mistakes, but only for data it sends; think about new inputs too.

@@ -62,14 +62,9 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 // http.StripPrefix, which would hide the matched pattern from the request log. Anything
 // outside the base path matches no route and gets 404.
 func (s *Server) Handler() http.Handler {
-	base := s.cfg.BasePath
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+base+"/{$}", s.handleHome)
-	mux.Handle("GET "+base+"/static/", http.StripPrefix(base+"/static", staticHandler()))
-	mux.HandleFunc("GET "+base+"/healthz", s.handleHealthz)
-	if base != "" {
-		// Without this, /dradis would 404: the home pattern is /dradis/ exactly.
-		mux.Handle("GET "+base, http.RedirectHandler(base+"/", http.StatusMovedPermanently))
+	for _, rt := range s.routes() {
+		mux.Handle(rt.pattern, rt.handler)
 	}
 
 	var h http.Handler = mux
@@ -77,6 +72,28 @@ func (s *Server) Handler() http.Handler {
 	h = HostCheck(s.cfg.BaseURL, h)
 	h = SecurityHeaders(h)
 	return logging.Requests(s.logger, h)
+}
+
+type route struct {
+	pattern string
+	handler http.Handler
+}
+
+// routes lists every route, with the base path in each pattern. It's a list rather than
+// direct mux calls so tests can check every route (the log canary test does).
+func (s *Server) routes() []route {
+	base := s.cfg.BasePath
+	routes := []route{
+		{"GET " + base + "/{$}", http.HandlerFunc(s.handleHome)},
+		{"GET " + base + "/static/", http.StripPrefix(base+"/static", staticHandler())},
+		{"GET " + base + "/healthz", http.HandlerFunc(s.handleHealthz)},
+	}
+	if base != "" {
+		// Without this, /dradis would 404: the home pattern is /dradis/ exactly.
+		routes = append(routes, route{"GET " + base,
+			http.RedirectHandler(base+"/", http.StatusMovedPermanently)})
+	}
+	return routes
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
