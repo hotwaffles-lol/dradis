@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"html/template"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -37,17 +36,26 @@ type Server struct {
 	db     Pinger
 	logger *slog.Logger
 	home   *template.Template
+	static *staticFiles
 }
 
-// NewServer parses the embedded templates; a template that doesn't parse stops startup.
+// NewServer hashes the embedded static files and parses the embedded templates; a static
+// file with a bad name or a template that doesn't parse stops startup.
 func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, error) {
+	static, err := loadStatic(assets.Static())
+	if err != nil {
+		return nil, err
+	}
 	home, err := template.New("home").
-		Funcs(template.FuncMap{"path": pathFunc(cfg.BasePath)}).
+		Funcs(template.FuncMap{
+			"path":  pathFunc(cfg.BasePath),
+			"asset": static.assetFunc(cfg.BasePath),
+		}).
 		ParseFS(assets.Templates(), "layout.html", "home.html")
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, db: db, logger: logger, home: home}, nil
+	return &Server{cfg: cfg, db: db, logger: logger, home: home, static: static}, nil
 }
 
 // Handler returns the complete handler: the routes wrapped in the middleware.
@@ -95,7 +103,7 @@ func (s *Server) routes() []route {
 	base := s.cfg.BasePath
 	routes := []route{
 		{"GET " + base + "/{$}", http.HandlerFunc(s.handleHome)},
-		{"GET " + base + "/static/", http.StripPrefix(base+"/static", staticHandler())},
+		{"GET " + base + "/static/{file...}", s.static},
 		{"GET " + base + "/healthz", http.HandlerFunc(s.handleHealthz)},
 	}
 	if base != "" {
@@ -152,27 +160,4 @@ func pathFunc(basePath string) func(string) (string, error) {
 		}
 		return basePath + p, nil
 	}
-}
-
-// staticHandler serves the embedded static files, without directory listings.
-func staticHandler() http.Handler {
-	return http.FileServerFS(filesOnly{assets.Static()})
-}
-
-// filesOnly hides directories, so the file server returns 404 instead of a listing.
-type filesOnly struct{ fsys fs.FS }
-
-func (f filesOnly) Open(name string) (fs.File, error) {
-	file, err := f.fsys.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	if info.IsDir() {
-		return nil, errors.Join(fs.ErrNotExist, file.Close())
-	}
-	return file, nil
 }

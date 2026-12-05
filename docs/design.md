@@ -38,8 +38,9 @@ These apply to every chunk and every widget, built-in or community.
 1. **Nothing loads from outside DRADIS.** No CDNs, no third-party scripts, fonts, images or
    API calls from the browser. Third-party data is fetched and processed on the server, then
    rendered by the server or sent to the frontend as data. Enforced by the browser via
-   `Content-Security-Policy: default-src 'self'` with no inline scripts. CSS `url()` and
-   `@import` targets must be relative paths, enforced by the policy test (`internal/policy`).
+   `Content-Security-Policy: default-src 'self'` with no inline scripts. CSS has no `url()`
+   or `@import` for now (the service worker couldn't cache what they load), enforced by the
+   policy test (`internal/policy`).
 2. **Never render HTML that comes from data.**
    - Server: `html/template` escaping only. Its trusted types (`template.HTML` etc.) and the
      non-escaping `text/template` are banned outside a short allowlist, enforced by

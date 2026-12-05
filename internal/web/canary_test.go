@@ -42,6 +42,8 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 			for _, path := range []string{
 				b + "/?q=" + logCanary,
 				b + "/static/app.css?" + logCanary,
+				b + "/static/" + srv.static.byName["app.css"].hashed + "?" + logCanary,
+				b + "/static/app." + logCanary + ".css",
 				b + "/static/" + logCanary + ".css",
 				b + "/static/",
 				b + "/healthz?q=" + logCanary,

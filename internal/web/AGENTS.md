@@ -8,8 +8,12 @@ for changing it.
 - Add every route to `Server.routes()`, with the base path in its pattern
   (`"GET " + base + "/x"`). Don't wrap the mux in `http.StripPrefix`: it hands handlers a
   copy of the request, so the request log can't see the matched pattern.
-- Links in templates go through `{{path "/x"}}`; never hard-code a leading `/`
-  (`assets/embed_test.go` checks templates; `internal/policy` checks CSS `url()`s).
+- Links in templates go through `{{asset "/app.css"}}` for static files (content-hashed
+  name) and `{{path "/x"}}` for everything else; never hard-code a leading `/`
+  (`assets/embed_test.go` checks templates; `internal/policy` bans CSS `url()` and `@import`).
+- `/static/` serves only files built into the binary, identical for every user: hashed names
+  as `immutable` for a year, plain names revalidated (`static.go`). User content (favicons and
+  preview images, chunks 5 and 6) must never be served from there.
 - Test new routes under both base paths (`forEachBasePath` in `server_test.go`).
 - The log canary test (`canary_test.go`) fails if a route in `routes()` is never requested.
   Add a request for each new route there, with the canary in whatever the route reads.

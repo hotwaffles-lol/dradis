@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -86,9 +87,10 @@ func TestHomePage(t *testing.T) {
 		if rec.Header().Get("Content-Security-Policy") == "" {
 			t.Error("CSP header missing")
 		}
-		link := `href="` + ts.basePath + `/static/app.css"`
-		if !strings.Contains(body, link) {
-			t.Errorf("body doesn't link the stylesheet as %s: %s", link, body)
+		link := regexp.MustCompile(`href="` + regexp.QuoteMeta(ts.basePath) +
+			`/static/app\.[0-9a-f]{12}\.css"`)
+		if !link.MatchString(body) {
+			t.Errorf("body doesn't link the hashed stylesheet (%s): %s", link, body)
 		}
 	})
 }

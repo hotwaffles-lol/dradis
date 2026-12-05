@@ -29,7 +29,8 @@ func TestEmbeddedFiles(t *testing.T) {
 
 // Catches syntax errors and calls to functions the server doesn't provide.
 func TestTemplatesParse(t *testing.T) {
-	funcs := template.FuncMap{"path": func(p string) string { return p }}
+	stub := func(p string) string { return p }
+	funcs := template.FuncMap{"path": stub, "asset": stub}
 	if _, err := template.New("").Funcs(funcs).ParseFS(Templates(), "*.html"); err != nil {
 		t.Fatalf("parse templates: %v", err)
 	}
@@ -51,6 +52,27 @@ func TestTemplatesHaveNoAbsoluteLinks(t *testing.T) {
 		}
 		if loc := absoluteLink.FindIndex(data); loc != nil {
 			t.Errorf("%s has a hard-coded absolute link: %q; use {{path \"/...\"}}",
+				name, data[loc[0]:loc[1]])
+		}
+	}
+}
+
+// Static files must be linked with asset, which adds the content hash; a path link would
+// load the unhashed name, which the service worker doesn't cache.
+var staticPathLink = regexp.MustCompile(`\{\{-?\s*path\s+"/static/`)
+
+func TestTemplatesLinkStaticFilesWithAsset(t *testing.T) {
+	names, err := fs.Glob(Templates(), "*.html")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("glob templates: %v, %d files", err, len(names))
+	}
+	for _, name := range names {
+		data, err := fs.ReadFile(Templates(), name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if loc := staticPathLink.FindIndex(data); loc != nil {
+			t.Errorf("%s links a static file with path: %q; use {{asset \"/...\"}}",
 				name, data[loc[0]:loc[1]])
 		}
 	}

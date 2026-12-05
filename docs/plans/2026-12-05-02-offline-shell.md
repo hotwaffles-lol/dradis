@@ -153,7 +153,7 @@ iPhone.
 
 Each task updates the documentation its change makes wrong, in the same commit.
 
-- [ ] 1. Content-hashed static assets: recursive hashed-name maps on `Server`, `asset`
+- [x] 1. Content-hashed static assets: recursive hashed-name maps on `Server`, `asset`
       template function, static handler (immutable only on a resolved hashed name; plain
       names `no-cache` with ETag), layout uses `asset` — `internal/web/static.go`,
       `internal/web/static_test.go`, `internal/web/server.go`, `internal/web/canary_test.go`,
@@ -167,6 +167,17 @@ Each task updates the documentation its change makes wrong, in the same commit.
       are URL-safe; `asset` with an unknown file gives a 500 and logs only the template name;
       a template using `path "/static/…"` fails; a CSS `url()` fails the policy test; canary
       requests a hashed URL and an unknown hash containing the canary. Break each check once.
+      Decided during the task:
+      - `/static/{file...}` is served by `staticFiles` itself (`http.ServeContent` with the
+        ETag), replacing `StripPrefix` + `FileServerFS` and the `filesOnly` wrapper. The route
+        pattern in the request log is now `GET <base>/static/{file...}`.
+      - Unsafe names and a real file named like another file's hashed name stop startup
+        (checked in `loadStatic`), not only in a test.
+      - The CSS ban covers `@import` as well as `url()`; hard rule 1 in `docs/design.md` and
+        `AGENTS.md` updated to match. The status table moved to "In progress" in the plan's
+        own commit.
+      - The static handler has no logger, so the canary requests for static URLs guard future
+        changes; there was nothing to break. Every other break was caught.
 - [ ] 2. Page headers: `pageCacheHeaders` (no-store, owner tag, asset list), header names as
       Go constants — `internal/web/server.go`, `internal/web/server_test.go`; docs:
       `docs/design.md` "Page load" (the header protocol) and "Cache ownership"  (standard)

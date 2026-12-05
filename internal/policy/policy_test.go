@@ -34,12 +34,8 @@ const (
 var jsHTMLSinks = regexp.MustCompile(
 	`\b(innerHTML|outerHTML|insertAdjacentHTML)\b|\bdocument\s*\.\s*write(ln)?\b`)
 
-// cssURLs captures the target of url(...) and @import "...".
-var cssURLs = regexp.MustCompile(
-	`(?i)url\(\s*['"]?([^'")\s]*)|@import\s+['"]([^'"]*)`)
-
-// nonRelativeURL starts with "/" (root or protocol-relative) or a scheme.
-var nonRelativeURL = regexp.MustCompile(`^(/|[a-zA-Z][a-zA-Z0-9+.-]*:)`)
+// cssURLs matches url(...) and @import, which make the browser load another file.
+var cssURLs = regexp.MustCompile(`(?i)\burl\(|@import\b`)
 
 type violation struct {
 	file string
@@ -110,20 +106,16 @@ func checkJS(name string, src []byte) []violation {
 	return found
 }
 
-// checkCSS reports url() and @import targets that aren't relative paths.
+// checkCSS reports every url() and @import. The service worker caches a page's assets by
+// their hashed names, and a CSS reference can only name the unhashed file, so it would break
+// offline. Root-relative or external targets would also break sub-paths or hard rule 1.
+// Lift this when a chunk needs one and makes the worker cache it.
 func checkCSS(name string, src []byte) []violation {
 	var found []violation
-	for _, m := range cssURLs.FindAllSubmatchIndex(src, -1) {
-		start, end := m[2], m[3]
-		if start < 0 {
-			start, end = m[4], m[5]
-		}
-		target := string(src[start:end])
-		if nonRelativeURL.MatchString(target) {
-			found = append(found, violation{name, lineAt(src, m[0]), fmt.Sprintf(
-				"%q is not a relative path; it breaks sub-paths or loads from outside DRADIS",
-				target)})
-		}
+	for _, loc := range cssURLs.FindAllIndex(src, -1) {
+		found = append(found, violation{name, lineAt(src, loc[0]), fmt.Sprintf(
+			"%s loads another file, which the service worker doesn't cache offline",
+			src[loc[0]:loc[1]])})
 	}
 	return found
 }
@@ -288,16 +280,14 @@ func TestCheckCSS(t *testing.T) {
 		name, src string
 		want      []int
 	}{
-		{"relative", `a { background: url(icons/x.svg); } b { background: url("../y.png"); }`,
-			nil},
-		{"root-relative", "a {\n  background: url(/static/x.svg);\n}", []int{2}},
-		{"quoted root-relative", `a { background: url('/x.svg'); }`, []int{1}},
+		{"relative", "a {\n  background: url(icons/x.svg);\n}", []int{2}},
+		{"root-relative", `a { background: url(/static/x.svg); }`, []int{1}},
+		{"quoted", `a { background: url('x.svg'); }`, []int{1}},
 		{"external", `@font-face { src: url(https://fonts.example/f.woff2); }`, []int{1}},
-		{"protocol-relative", `a { background: url(//cdn.example/x.png); }`, []int{1}},
 		{"data URL", `a { background: url(data:image/png;base64,AAAA); }`, []int{1}},
-		{"external import", `@import "https://cdn.example/x.css";`, []int{1}},
-		{"relative import", `@import "base.css";`, nil},
-		{"uppercase URL", `a { background: URL(/x.png); }`, []int{1}},
+		{"import", "a {}\n@import \"base.css\";", []int{2}},
+		{"uppercase URL", `a { background: URL(x.png); }`, []int{1}},
+		{"no references", `a { color: red; } .url-like { content: "url"; }`, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

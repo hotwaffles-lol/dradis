@@ -47,7 +47,7 @@ source of truth:
 6. IDs in URLs are unguessable (`internal/id`).
 
 Rules 1 and 2 are checked across the repo by `internal/policy` (trusted template types,
-`text/template`, JS HTML sinks, non-relative CSS URLs). If it fails, fix the code; exceptions
+`text/template`, JS HTML sinks, CSS `url()` and `@import`). If it fails, fix the code; exceptions
 need the maintainer's approval.
 
 ## How work is done

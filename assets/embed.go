@@ -3,11 +3,16 @@
 //
 // Templates are rendered by internal/web, which provides these template functions:
 //
-//	path  prepends the base path to a root-relative path: {{path "/static/app.css"}}.
-//	      Every link must use it, so DRADIS works under a sub-path (/dradis/...).
+//	asset  the URL of a static file under its content-hashed name, with the base path:
+//	       {{asset "/app.css"}} gives /dradis/static/app.3f9a1c2e7b40.css. Every link to a
+//	       static file must use it: the hashed name can be cached for a year, and it is the
+//	       name the service worker caches offline. An unknown file fails the render.
+//	path   prepends the base path to any other root-relative path: {{path "/healthz"}}.
+//	       Every other link must use it, so DRADIS works under a sub-path (/dradis/...).
 //
-// In CSS, write url() values relative to the stylesheet (url(icons/x.svg)), never starting
-// with "/", for the same reason. internal/policy enforces both.
+// CSS can't use url() or @import yet: a referenced file can only be named without its hash,
+// so the service worker wouldn't cache it. assets tests and internal/policy enforce these
+// rules.
 //
 // Templates must never output HTML taken from data; see docs/design.md, "Hard rules".
 package assets
