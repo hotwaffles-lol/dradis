@@ -28,7 +28,7 @@ var readAll = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 })
 
-func TestLimitBody(t *testing.T) {
+func TestBodyLimits(t *testing.T) {
 	tests := []struct {
 		name    string
 		size    int
@@ -47,7 +47,7 @@ func TestLimitBody(t *testing.T) {
 				req.ContentLength = -1
 			}
 			rec := httptest.NewRecorder()
-			LimitBody(readAll).ServeHTTP(rec, req)
+			CapBody(RejectLargeBody(readAll)).ServeHTTP(rec, req)
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -56,13 +56,13 @@ func TestLimitBody(t *testing.T) {
 }
 
 // A declared oversize body is refused before the handler runs, even one that never reads it.
-func TestLimitBodyRejectsBeforeHandler(t *testing.T) {
+func TestRejectLargeBodyBeforeHandler(t *testing.T) {
 	called := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true })
 	req := httptest.NewRequest("POST", "/", strings.NewReader("x"))
 	req.ContentLength = maxBodyBytes + 1
 	rec := httptest.NewRecorder()
-	LimitBody(next).ServeHTTP(rec, req)
+	RejectLargeBody(next).ServeHTTP(rec, req)
 	if called || rec.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("handler called = %v, status = %d; want not called, 413", called, rec.Code)
 	}

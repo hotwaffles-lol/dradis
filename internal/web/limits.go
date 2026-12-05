@@ -20,8 +20,9 @@ const (
 	idleTimeout = 120 * time.Second
 	// Go's default is 1 MiB; DRADIS's headers are a cookie and a few standard fields.
 	maxHeaderBytes = 16 << 10
-	// Default request body cap. Routes that need more (image upload, chunk 6) raise it
-	// explicitly with their own http.MaxBytesReader.
+	// Request body cap for every route. A route that needs more (image upload, chunk 6)
+	// can't raise it with its own http.MaxBytesReader, because that would only wrap the
+	// already-capped body; CapBody and RejectLargeBody will need a per-route exception.
 	maxBodyBytes = 1 << 20
 
 	// httpServerErrorMessage replaces everything net/http writes to its error log.
@@ -52,16 +53,33 @@ func (f fixedMessageWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// LimitBody caps request bodies at maxBodyBytes. A declared Content-Length over the cap gets
-// 413 before the handler runs; a body without one (chunked) is cut off by
-// http.MaxBytesReader, and reading past the cap returns *http.MaxBytesError, which handlers
-// answer with 413.
-func LimitBody(next http.Handler) http.Handler {
+// Request bodies are capped at maxBodyBytes by two middlewares:
+//
+//   - RejectLargeBody answers a declared Content-Length over the cap with 413 before the
+//     handler runs.
+//   - CapBody cuts off a body without one (chunked) with http.MaxBytesReader. Reading past the
+//     cap returns *http.MaxBytesError, which handlers answer with 413.
+
+// RejectLargeBody answers 413 to a request whose declared Content-Length is over the cap.
+func RejectLargeBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > maxBodyBytes {
 			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// CapBody makes reading past the cap fail with *http.MaxBytesError.
+//
+// It must be the outermost handler, given net/http's own ResponseWriter: http.MaxBytesReader
+// tells net/http to close the connection when the cap is hit (otherwise net/http would try
+// to read the rest of an oversized body to reuse the connection), and it can only do that
+// through net/http's writer. The hook is unexported, so wrappers like the request logger
+// can't pass it on.
+func CapBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		next.ServeHTTP(w, r)
 	})

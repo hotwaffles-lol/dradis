@@ -133,7 +133,7 @@ carried over from chunk 1's review are done.
       rows.Close()` in `migrate.go` (the idiomatic form; `rows.Err()` is checked, which
       reports what Close would) and `fmt.Fprintln` of the usage line.
 
-- [ ] 7. Carried over from chunk 1's review — `internal/config/`, `cmd/dradis/main.go`,
+- [x] 7. Carried over from chunk 1's review — `internal/config/`, `cmd/dradis/main.go`,
       `internal/web/limits.go`, `internal/web/server.go`, `internal/store/store_test.go`,
       `internal/id/id.go`, `docs/plans/README.md`  (standard)
       - Warn at startup when the base URL is loopback and its port differs from
@@ -147,6 +147,18 @@ carried over from chunk 1's review are done.
       - Store test opens a data dir whose path has a space, `%`, `?` and `#`.
       - `internal/id` builds its validation pattern from `randomLen`.
       Verify (all): `make check`; carried-over list in `docs/plans/README.md` emptied.
+      Decided during the task: the body limit is now two middlewares, `CapBody` (outermost,
+      the reader cap) and `RejectLargeBody` (inside, the declared-length 413). Found on the
+      way: the comment saying a route can raise the cap with its own `MaxBytesReader` was
+      already wrong (it would only wrap the capped body); corrected, and chunk 6 will need a
+      per-route exception. Second signal: checked by hand with SIGTERM (a connection with
+      half a request line holds shutdown open; one signal waits ~5 s and exits 0, two exit
+      143 at once). SIGINT couldn't be checked this way because background jobs in a
+      non-interactive shell start with SIGINT ignored, and `stop()` restores that. The
+      path test first passed with the escaping removed, because `Open` creates the file
+      itself; it now asks SQLite (`PRAGMA database_list`) which file each pool opened, and
+      the break is caught. Breaks for the warning, `CapBody` placement and `randomLen`
+      were each caught.
 
 ## Risks
 

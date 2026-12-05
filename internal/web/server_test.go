@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"html/template"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -314,5 +315,37 @@ func TestPanicGivesLoggedServerError(t *testing.T) {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs missing %s:\n%s", want, logs)
 		}
+	}
+}
+
+// Once a chunked body passes the cap, net/http must be told to close the connection, or it
+// tries to drain the rest of the oversized body to reuse it. That only works if the body
+// reader is given net/http's own ResponseWriter, so it has to sit outside every middleware
+// that wraps the writer. A real server is needed: httptest.ResponseRecorder has no
+// connection.
+func TestOversizeChunkedBodyClosesConnection(t *testing.T) {
+	ts := newTestServer(t, "")
+	mux := http.NewServeMux()
+	mux.Handle("POST /upload", readAll)
+	server := httptest.NewServer(ts.middleware(mux))
+	defer server.Close()
+
+	// io.MultiReader hides the length, so the client sends the body chunked.
+	body := io.MultiReader(bytes.NewReader(make([]byte, maxBodyBytes+1)))
+	req, err := http.NewRequest("POST", server.URL+"/upload", body)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Host = "example.com"
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413", resp.StatusCode)
+	}
+	if !resp.Close {
+		t.Error("response doesn't close the connection (no Connection: close)")
 	}
 }

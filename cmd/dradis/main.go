@@ -49,6 +49,12 @@ func run(args []string, stderr io.Writer) int {
 	logger := logging.New(stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Restore default signal handling once the first signal arrives, so if graceful shutdown
+	// hangs, a second Ctrl-C kills the process.
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {

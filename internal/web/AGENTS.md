@@ -16,8 +16,9 @@ for changing it.
 
 ## Middleware
 
-Order, outermost first: request log → panic recovery → security headers → Host check → body
-limit → routes. Recovery sits inside the request log so recovered panics are logged as 500s.
+Order, outermost first: body cap → request log → panic recovery → security headers → Host
+check → declared body size check → routes. The body cap must get net/http's own writer (see
+`CapBody`). Recovery sits inside the request log so recovered panics are logged as 500s.
 Security headers sit outside the Host check so rejections carry them. Changing the order
 means updating `Server.middleware`'s doc comment and the tests that pin it.
 

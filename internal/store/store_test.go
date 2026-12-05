@@ -249,3 +249,34 @@ func assertPerm(t *testing.T, path string, want os.FileMode) {
 		t.Errorf("%s mode = %o, want %o", filepath.Base(path), got, want)
 	}
 }
+
+// The path goes into a file: URI, so characters with meaning in URIs must be escaped.
+func TestOpenPathWithSpecialCharacters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "my data %20 ?x=1 #frag")
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer s.Close()
+	if _, err := s.write.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	// Open creates the file itself, so its existence proves nothing: ask SQLite which file
+	// each pool actually opened. (On macOS the temp dir is behind a symlink.)
+	want, err := filepath.EvalSymlinks(filepath.Join(dir, dbFileName))
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	for name, pool := range map[string]*sql.DB{"write": s.write, "read": s.read} {
+		var seq int
+		var schema, file string
+		err := pool.QueryRow("PRAGMA database_list").Scan(&seq, &schema, &file)
+		if err != nil {
+			t.Fatalf("%s pool database_list: %v", name, err)
+		}
+		got, err := filepath.EvalSymlinks(file)
+		if err != nil || got != want {
+			t.Errorf("%s pool opened %q (%v), want %q", name, file, err, want)
+		}
+	}
+}

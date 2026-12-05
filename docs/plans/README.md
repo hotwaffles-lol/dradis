@@ -40,22 +40,6 @@ Update this table in the same commit that changes a chunk's state.
 Open items from earlier chunks. Fold each into a plan (or reject it, with a reason) and then
 remove it from here.
 
-### From chunk 1's review
-
-- **Port-only change gives 421 everywhere.** Setting `DRADIS_LISTEN` to another port while
-  `DRADIS_BASE_URL` keeps its default makes every request fail the Host check, with no
-  warning. Add a startup warning in `config.Warnings` when the listen port and base URL port
-  differ on a loopback base URL. Small; do early in chunk 2.
-- **Second Ctrl-C doesn't force quit** (`cmd/dradis/main.go`): call `stop()` once
-  `ctx.Done()` fires so a second signal kills the process.
-- **Over-limit chunked bodies keep the connection open** (`internal/web/limits.go`):
-  `MaxBytesReader` gets the logging middleware's wrapper, not net/http's writer, so it can't
-  ask for the connection to be closed. Harmless; fix if limits are touched again.
-- **No store test for special characters in the data path** (space, `%`, `?`, `#`). Checked
-  by hand in review; add one case to `internal/store/store_test.go`.
-- **`internal/id` repeats the random length** in its validation regex instead of deriving
-  it from `randomLen`.
-
 ### For chunk 2 to settle while planning
 
 - **Cache ownership needs a user ID, but users arrive in chunk 3.** The design tags the

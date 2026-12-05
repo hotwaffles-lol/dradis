@@ -90,7 +90,29 @@ func (c Config) Warnings() []string {
 		warnings = append(warnings, envBaseURL+" uses plain http on a non-localhost address: "+
 			"browsers only allow offline support and passkeys over https (or on localhost)")
 	}
+	if c.listenPortMismatch() {
+		warnings = append(warnings, envBaseURL+" is on this machine but its port isn't "+
+			envListen+"'s port, so every request will be rejected (421)")
+	}
 	return warnings
+}
+
+// listenPortMismatch reports a loopback base URL whose port differs from the listen port.
+// Browsers on this machine connect straight to DRADIS, so the ports must match. A
+// non-loopback base URL may be a reverse proxy on any port, so it isn't checked.
+func (c Config) listenPortMismatch() bool {
+	if !isLoopbackHost(c.BaseURL.Hostname()) {
+		return false
+	}
+	_, listenPort, err := net.SplitHostPort(c.ListenAddr)
+	if err != nil {
+		return false // parseListen already rejected it; Load can't produce this
+	}
+	basePort := c.BaseURL.Port()
+	if basePort == "" {
+		basePort = defaultPorts[c.BaseURL.Scheme]
+	}
+	return listenPort != basePort
 }
 
 func parseListen(value string) (string, error) {

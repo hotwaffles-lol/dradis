@@ -65,21 +65,23 @@ func (s *Server) Handler() http.Handler {
 
 // middleware wraps routes in every middleware. Order, outermost first:
 //
+//   - body cap: must receive net/http's own ResponseWriter (see CapBody).
 //   - request log: sees every response, including rejections and recovered panics below it.
 //   - panic recovery: turns a panic into a 500 the request log can record.
 //   - security headers: set before anything can respond, so 421s get them too.
 //   - Host check.
-//   - request body limit.
+//   - declared body size check (RejectLargeBody).
 //   - routes.
 //
 // routes must be the http.ServeMux itself, so the request log sees the matched pattern.
 func (s *Server) middleware(routes http.Handler) http.Handler {
 	h := routes
-	h = LimitBody(h)
+	h = RejectLargeBody(h)
 	h = HostCheck(s.cfg.BaseURL, h)
 	h = SecurityHeaders(h)
 	h = Recover(s.logger, h)
-	return logging.Requests(s.logger, h)
+	h = logging.Requests(s.logger, h)
+	return CapBody(h)
 }
 
 type route struct {
