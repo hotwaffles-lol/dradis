@@ -9,7 +9,7 @@ for changing it.
   (`"GET " + base + "/x"`). Don't wrap the mux in `http.StripPrefix`: it hands handlers a
   copy of the request, so the request log can't see the matched pattern.
 - Links in templates go through `{{path "/x"}}`; never hard-code a leading `/`
-  (`internal/policy` and `web/embed_test.go` check this).
+  (`web/embed_test.go` checks templates; `internal/policy` checks CSS `url()`s).
 - Test new routes under both base paths (`forEachBasePath` in `server_test.go`).
 - The log canary test (`canary_test.go`) fails if a route in `routes()` is never requested.
   Add a request for each new route there, with the canary in whatever the route reads.

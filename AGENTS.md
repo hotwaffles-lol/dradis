@@ -68,10 +68,12 @@ need the maintainer's approval.
 ## Commands
 
 ```sh
-go test -race ./...   # needs a C compiler for -race (Xcode Command Line Tools on macOS)
-go vet ./...
-gofmt -l .            # must print nothing
+make check   # gofmt, go vet, go test -race: run before every commit; CI runs the same
+make fmt     # gofmt -w .
+make build   # ./dradis
 ```
+
+`-race` needs a C compiler (Xcode Command Line Tools on macOS).
 
 ## Git
 
