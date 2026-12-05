@@ -1,6 +1,6 @@
 # Developer commands. `make check` is what CI runs; run it before every commit.
 
-.PHONY: check fmt-check vet lint actionlint tidy-check test vuln build-nocgo fmt build
+.PHONY: check fmt-check vet lint actionlint tidy-check test vuln fuzz build-nocgo fmt build
 
 # Each dev tool is pinned in its own module, tools/<name>/go.mod, so its dependencies never
 # affect DRADIS's module graph or another tool's (golangci-lint and actionlint need
@@ -28,7 +28,7 @@ lint:
 actionlint:
 	$(call tool,actionlint)
 
-# Fails if go.mod or go.sum (either module) don't match what the code needs.
+# Fails if go.mod or go.sum (DRADIS's or any tool's) don't match what the code needs.
 tidy-check:
 	go mod tidy -diff
 	@for dir in $(TOOL_DIRS); do (cd $$dir && go mod tidy -diff) || exit 1; done
@@ -40,6 +40,17 @@ test:
 # Not part of check: it downloads the Go vulnerability database, and check works offline.
 vuln:
 	$(call tool,govulncheck) ./...
+
+# Runs each fuzz target for FUZZTIME (`make fuzz FUZZTIME=5m`); `make test` already runs their
+# seed inputs. go test fuzzes one target per run, so each is listed. A failure saves the input
+# under testdata/fuzz/: commit it, so it becomes a permanent seed, and fix the bug.
+FUZZTIME ?= 30s
+FUZZ = go test -run '^$$' -fuzztime $(FUZZTIME) -fuzz
+fuzz:
+	$(FUZZ) '^FuzzLoad$$' ./internal/config
+	$(FUZZ) '^FuzzCanonicalHost$$' ./internal/config
+	$(FUZZ) '^FuzzClientIP$$' ./internal/web
+	$(FUZZ) '^FuzzParse$$' ./internal/id
 
 # The release binary needs no C compiler (modernc.org/sqlite is pure Go). Since `test` uses
 # cgo for -race, this is what proves it.

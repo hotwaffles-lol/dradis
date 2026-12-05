@@ -97,11 +97,17 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
       it isn't checked). A copy with `runs-on` misspelled failed with "\"runs-on\" section
       is missing". The first push to GitHub is still the only test that the pinned action
       SHAs exist.
-- [ ] 4. Fuzz tests and `make fuzz` — `internal/config/`, `internal/web/clientip_test.go`,
+- [x] 4. Fuzz tests and `make fuzz` — `internal/config/`, `internal/web/clientip_test.go`,
       `internal/id/id_test.go`, `Makefile`, `AGENTS.md`  (standard)
       Verify: `make check` runs the seeds; `make fuzz FUZZTIME=10s` runs every target
       without failures; for each target, a deliberate break (e.g. `CanonicalHost` not
       lowercasing an IPv6 zone) is found by the fuzzer or a seed.
+      Decided during the task: `make fuzz` lists one `go test -fuzz` line per target (go
+      test fuzzes one target per run). `FuzzParse` also checks accepted IDs use only the
+      base32 alphabet; without that, a break that dropped the regex passed. 10 s per target
+      found nothing. Breaks, each caught within 20 s: `CanonicalHost` not lowercasing,
+      normalised base URL gaining a trailing `:`, `ClientIP` returning an invented address
+      for a malformed entry, `Parse` checking length but not characters.
 
 ## Risks
 

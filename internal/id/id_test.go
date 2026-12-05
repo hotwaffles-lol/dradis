@@ -76,3 +76,29 @@ func TestMustPrefixPanicsOnInvalid(t *testing.T) {
 		})
 	}
 }
+
+// FuzzParse checks Parse never panics on untrusted input, and accepts only well-formed IDs
+// of its own kind.
+func FuzzParse(f *testing.F) {
+	p := MustPrefix("bm")
+	for _, seed := range []string{
+		New(p), New(MustPrefix("usr")), "bm_", "bm_" + strings.Repeat("a", randomLen+1),
+		"BM_" + strings.Repeat("a", randomLen), "bm_" + strings.Repeat("1", randomLen), "",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got, err := Parse(p, s)
+		if err != nil {
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Parse(%q) error = %v, want ErrInvalid", s, err)
+			}
+			return
+		}
+		random, ok := strings.CutPrefix(got, "bm_")
+		if got != s || !ok || len(random) != randomLen ||
+			strings.Trim(random, "abcdefghijklmnopqrstuvwxyz234567") != "" {
+			t.Fatalf("Parse accepted %q as %q", s, got)
+		}
+	})
+}

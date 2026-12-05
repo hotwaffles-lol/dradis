@@ -3,6 +3,7 @@ package web
 import (
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -70,4 +71,43 @@ func TestClientIP(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FuzzClientIP sends arbitrary peer addresses and X-Forwarded-For values from a trusted
+// proxy range. The result must be the peer itself or an address that appears in the header:
+// the resolver must never invent one.
+func FuzzClientIP(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"10.0.0.2:4000", "198.51.100.1"},
+		{"10.0.0.2:4000", "198.51.100.1, 10.0.0.3"},
+		{"[fd00::1]:4000", "2001:db8::1,  ::ffff:10.0.0.4"},
+		{"10.0.0.2:4000", "198.51.100.1:80"},
+		{"203.0.113.5:4000", "10.0.0.9"},
+		{"@unix", "198.51.100.1"},
+		{"10.0.0.2:4000", ",,"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+	resolver := NewClientIPResolver([]netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("fd00::/8"),
+	})
+	f.Fuzz(func(t *testing.T, remoteAddr, xff string) {
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+		req.RemoteAddr = remoteAddr
+		req.Header.Set(forwardedForHeader, xff)
+		got := resolver.ClientIP(req)
+
+		peer := parsePeer(remoteAddr)
+		if got == peer {
+			return
+		}
+		for _, entry := range strings.Split(xff, ",") {
+			addr, err := netip.ParseAddr(strings.TrimSpace(entry))
+			if err == nil && normalise(addr) == got {
+				return
+			}
+		}
+		t.Fatalf("ClientIP = %v: neither the peer %v nor in X-Forwarded-For %q", got, peer, xff)
+	})
 }

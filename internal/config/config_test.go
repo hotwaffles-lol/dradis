@@ -262,3 +262,56 @@ func TestWarningsForPortMismatch(t *testing.T) {
 		})
 	}
 }
+
+// FuzzLoad feeds arbitrary listen addresses and base URLs to Load. It must never panic, and
+// an accepted base URL must be stable: loading its normalised form gives the same result.
+func FuzzLoad(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"127.0.0.1:8080", "http://127.0.0.1:8080"},
+		{":443", "https://Example.COM:443/dradis/"},
+		{"[::1]:9090", "http://[::1]:9090"},
+		{"localhost:1", "https://example.com/a/b"},
+		{"127.0.0.1:0", "http://example.com:/x"},
+		{"bad", "ftp://example.com"},
+		{"127.0.0.1:65536", "https://[fe80::1%25en0]/"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+	f.Fuzz(func(t *testing.T, listen, baseURL string) {
+		cfg, err := Load(env(map[string]string{envListen: listen, envBaseURL: baseURL}))
+		if err != nil {
+			return
+		}
+		cfg.Warnings()
+		again, err := Load(env(map[string]string{envListen: listen,
+			envBaseURL: cfg.BaseURL.String()}))
+		if err != nil {
+			t.Fatalf("normalised base URL %q rejected: %v", cfg.BaseURL.String(), err)
+		}
+		if again.BaseURL != cfg.BaseURL || again.BasePath != cfg.BasePath {
+			t.Fatalf("normalising %q isn't stable: %+v, then %+v",
+				baseURL, cfg.BaseURL, again.BaseURL)
+		}
+	})
+}
+
+// FuzzCanonicalHost checks normalisation is idempotent, so a Host header and the base URL
+// compare equal however many times either was normalised.
+func FuzzCanonicalHost(f *testing.F) {
+	for _, seed := range []string{
+		"example.com", "Example.COM:443", "example.com:80", "[::1]:80", "[FE80::1%en0]:443",
+		"example.com:", ":80", "",
+	} {
+		f.Add(true, seed)
+	}
+	f.Fuzz(func(t *testing.T, https bool, hostport string) {
+		scheme := "http"
+		if https {
+			scheme = "https"
+		}
+		once := CanonicalHost(scheme, hostport)
+		if twice := CanonicalHost(scheme, once); twice != once {
+			t.Fatalf("CanonicalHost(%q) = %q, then %q", hostport, once, twice)
+		}
+	})
+}

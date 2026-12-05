@@ -132,7 +132,8 @@ approval.
 - **Tests.** Standard library `testing` only. Table-driven with `t.Run` for several cases;
   `t.TempDir()` and `t.Cleanup` for resources; `httptest` for HTTP. Never `time.Sleep` to
   wait for something: wait on a channel with a timeout. After a test passes, break the code
-  on purpose and confirm it fails. Fuzz tests (`FuzzX`) for parsers of untrusted input.
+  on purpose and confirm it fails. Fuzz tests (`FuzzX`) for parsers of untrusted input; add
+  each new target to `make fuzz` in the `Makefile`.
   (review; lint: depguard bans test frameworks)
 - **Generics** only for code that is genuinely identical across several types. Never add a
   type parameter in case it's needed later. (review)
@@ -161,6 +162,7 @@ approval.
 make check        # gofmt, go vet, golangci-lint, actionlint, go.mod tidiness,
                   # go test -race: before every commit; CI runs the same
 make vuln         # govulncheck (needs the network); CI runs it
+make fuzz         # run every fuzz target for FUZZTIME (default 30s); seeds run in check
 make build-nocgo  # proves the binary builds without a C compiler; CI runs it
 make fmt          # gofmt -w .
 make build        # ./dradis
