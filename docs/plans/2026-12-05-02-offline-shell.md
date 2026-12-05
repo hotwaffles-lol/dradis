@@ -224,12 +224,18 @@ Each task updates the documentation its change makes wrong, in the same commit.
         has `:8443`. The tailnet policy needed a grant from the maintainer's devices to the
         Mac on `tcp:8443`. Tailscale passes the Host header through (DRADIS's Host check
         accepted it). Path pass-through wasn't tested: the iPhone run uses the root base path.
-- [ ] 4. JavaScript test harness, if open question 1 is approved: `make test-js` in `check`,
+- [x] 4. JavaScript test harness, if open question 1 is approved: `make test-js` in `check`,
       Node version pin, CI step — `Makefile`, `.node-version`, `.github/workflows/ci.yml`,
       `assets/sw_test.mjs` (a first test against task 3's `sw.js`); docs: `AGENTS.md` (Tests
       rule, Commands), `README.md` (prerequisites), `docs/design.md` (dev tools)  (standard)
       Verify: `make check` runs the JS tests and fails when one fails; with Node missing it
       fails with a clear message naming the missing tool; actionlint passes the new CI step.
+      Decided during the task: Node 24 (the current LTS, as installed here), pinned by major
+      version only; `actions/setup-node` v7.2.0 pinned by SHA (Dependabot's github-actions
+      entry already covers it). The harness loads `sw.js` into a `vm` context per test with a
+      stub `self` and Node's own `Request`/`Response`/`Headers`. `.editorconfig` covers
+      `.mjs`. Breaking `skipWaiting` or `clients.claim` fails `make test-js` and `make check`;
+      `make test-js` without Node fails with the message. CI result recorded after the push.
 - [ ] 5. Service worker logic: navigation handling, install-time store, cached-asset serving,
       response classification (store / not signed in / gone / leave), serialised store with
       owner wipe and pruning, scoped cache name and cleanup — `assets/sw.js`,

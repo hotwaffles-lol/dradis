@@ -112,6 +112,9 @@ DRADIS's module graph or binary, or each other's:
 - `golang.org/x/vuln/cmd/govulncheck`, the Go team's vulnerability scanner.
 - `github.com/rhysd/actionlint`, a checker for the GitHub Actions workflows.
 
+JavaScript tests run on Node's built-in test runner (`node --test`), with no npm packages; the
+Node major version is pinned in `.node-version`, and CI installs it with `actions/setup-node`.
+
 Any other dependency needs explicit approval.
 
 ### Page load

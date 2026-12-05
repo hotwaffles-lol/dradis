@@ -55,10 +55,15 @@ Away from localhost, browsers only allow offline support and passkeys over HTTPS
 
 ## Develop
 
-`make check` runs `gofmt`, `go vet`, `golangci-lint`, `actionlint`, a `go.mod` tidiness check
-and the tests with the race detector, the same as CI. The race detector needs a C compiler
-(Xcode Command Line Tools on macOS, `gcc` on Linux). The first run downloads the pinned dev
-tools.
+`make check` runs `gofmt`, `go vet`, `golangci-lint`, `actionlint`, a `go.mod` tidiness check,
+the Go tests with the race detector and the JavaScript tests, the same as CI. You need:
+
+- Go, of the version in `go.mod`.
+- A C compiler for the race detector (Xcode Command Line Tools on macOS, `gcc` on Linux).
+- Node, of the major version in `.node-version`, for the service worker's tests. No npm
+  packages are installed.
+
+The first run downloads the pinned dev tools.
 
 ```sh
 make check
