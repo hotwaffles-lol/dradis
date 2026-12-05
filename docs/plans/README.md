@@ -70,5 +70,3 @@ remove it from here.
   `/static/` has no `Cache-Control` and pages have none either.
 - **Service worker scope is the base path** (design, "Base URL and sub-paths"), so all of it
   must be tested at the root and under `/dradis`, like chunk 1's routes.
-- **CI has never run.** It needs the repo on GitHub (`hotwaffles-lol/dradis`); the first
-  push will show whether the workflow and pinned action SHAs are right.

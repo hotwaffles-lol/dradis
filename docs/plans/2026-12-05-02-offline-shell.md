@@ -336,6 +336,12 @@ Safari Develop > Service Workers).
 - **Maintainer's answers (2026-12-05):** JavaScript tests use Node's built-in test runner
   (task 4 stays); placeholder icons from a committed generator; push to GitHub after task 3,
   before task 4, so CI is proven before the Node step is added.
+- **First push and CI (2026-12-05, after task 3):** the maintainer created the public repo
+  `hotwaffles-lol/dradis` and pushed `main` and this branch (every commit's email checked
+  first: all `jason@hotwaffles.lol`). Actions was disabled on the new repo, so nothing ran
+  until the maintainer enabled it; an empty commit triggered the first run, which passed
+  every step (`make check`, `make build-nocgo`, `make vuln`) in 2m14s. Carried-over item
+  removed from `docs/plans/README.md`.
 
 ## Open questions
 
