@@ -61,9 +61,11 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	path := filepath.Join(dataDir, dbFileName)
 	// Create the file ourselves so it gets 0600; SQLite would create it with the process
 	// umask (usually 0644). SQLite gives the -wal and -shm files the same mode as this file.
-	// The path is DRADIS_DATA_DIR from the operator plus a constant file name, not request
-	// data, so gosec's file-inclusion warning doesn't apply.
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, filePerm) //nolint:gosec // see above
+	// gosec flags opening a file from a variable path (G304, file inclusion). The path is
+	// DRADIS_DATA_DIR, set by the operator, plus a constant file name; no request data can
+	// reach it, so the warning doesn't apply.
+	//nolint:gosec // operator-configured path, not request data, see above
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, filePerm)
 	if err != nil {
 		return nil, fmt.Errorf("create database file: %w", err)
 	}

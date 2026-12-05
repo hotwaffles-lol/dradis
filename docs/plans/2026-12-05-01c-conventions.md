@@ -81,7 +81,7 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
         `standardMethods` maps became switch functions; `assets.Templates`/`Static` became
         functions; doc comments on `Secret`/`UserURL` methods; `%w` for the rollback error;
         `errors.Is` for `http.ErrAbortHandler`. One `//nolint:gosec` in `store.Open` (file
-        path from operator config, not request data): **needs the maintainer's approval**.
+        path from operator config, not request data); approved at the end of the chunk.
       - **Tests** (maintainer's choice, "same rules, narrow carve-outs"): 42 context-less calls
         now pass `t.Context()` (the first count of 15 was golangci-lint hiding repeats; the
         config now reports everything), `errors.Is` for abort panics, a test HTTP client with
