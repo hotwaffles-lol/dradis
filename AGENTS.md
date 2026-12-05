@@ -158,8 +158,8 @@ approval.
 ## Commands
 
 ```sh
-make check        # gofmt, go vet, golangci-lint, go.mod tidiness, go test -race: before
-                  # every commit; CI runs the same
+make check        # gofmt, go vet, golangci-lint, actionlint, go.mod tidiness,
+                  # go test -race: before every commit; CI runs the same
 make vuln         # govulncheck (needs the network); CI runs it
 make build-nocgo  # proves the binary builds without a C compiler; CI runs it
 make fmt          # gofmt -w .

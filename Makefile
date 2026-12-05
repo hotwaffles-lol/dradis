@@ -1,6 +1,6 @@
 # Developer commands. `make check` is what CI runs; run it before every commit.
 
-.PHONY: check fmt-check vet lint tidy-check test vuln build-nocgo fmt build
+.PHONY: check fmt-check vet lint actionlint tidy-check test vuln build-nocgo fmt build
 
 # Each dev tool is pinned in its own module, tools/<name>/go.mod, so its dependencies never
 # affect DRADIS's module graph or another tool's (golangci-lint and actionlint need
@@ -8,7 +8,7 @@
 tool = go tool -modfile=tools/$(1)/go.mod $(1)
 TOOL_DIRS = $(wildcard tools/*)
 
-check: fmt-check vet lint tidy-check test
+check: fmt-check vet lint actionlint tidy-check test
 
 # gofmt -l always exits 0, so fail if it lists any file.
 fmt-check:
@@ -23,6 +23,10 @@ vet:
 # golangci-lint, configured in .golangci.yml; it includes staticcheck.
 lint:
 	$(call tool,golangci-lint) run ./...
+
+# Checks the GitHub Actions workflows (syntax, expressions, action inputs).
+actionlint:
+	$(call tool,actionlint)
 
 # Fails if go.mod or go.sum (either module) don't match what the code needs.
 tidy-check:

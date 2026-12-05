@@ -91,8 +91,12 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
         101-character line, an unapproved module, `math/rand`, a mutable global; each caught
         by the expected linter. `math/rand/v2` passes depguard but gosec flags it as weak
         randomness; the rule in `AGENTS.md` now asks for a `//nolint:gosec` with a reason.
-- [ ] 3. `actionlint` in `make check` — `tools/go.mod`, `Makefile`  (simple)
+- [x] 3. `actionlint` in `make check` — `tools/go.mod`, `Makefile`  (simple)
       Verify: passes on `ci.yml`; a misspelled key in a scratch copy of the workflow fails.
+      Decided during the task: passes on `ci.yml` (and `dependabot.yml` isn't a workflow, so
+      it isn't checked). A copy with `runs-on` misspelled failed with "\"runs-on\" section
+      is missing". The first push to GitHub is still the only test that the pinned action
+      SHAs exist.
 - [ ] 4. Fuzz tests and `make fuzz` — `internal/config/`, `internal/web/clientip_test.go`,
       `internal/id/id_test.go`, `Makefile`, `AGENTS.md`  (standard)
       Verify: `make check` runs the seeds; `make fuzz FUZZTIME=10s` runs every target
