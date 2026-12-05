@@ -16,6 +16,9 @@ func TestEmbeddedFiles(t *testing.T) {
 		{Templates(), "home.html"},
 		{Static(), "app.css"},
 		{Static(), "app.js"},
+		{Static(), "icons/icon-180.png"},
+		{Static(), "icons/icon-192.png"},
+		{Static(), "icons/icon-512.png"},
 	} {
 		data, err := fs.ReadFile(tt.fsys, tt.name)
 		if err != nil {

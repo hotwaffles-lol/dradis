@@ -14,6 +14,10 @@
 // so the service worker wouldn't cache it. assets tests and internal/policy enforce these
 // rules.
 //
+// The home-screen icons in static/icons/ are drawn in code (icons_test.go), which fails if
+// the committed files differ; regenerate them with go test ./assets -run TestIcons
+// -update-icons.
+//
 // Templates must never output HTML taken from data; see docs/design.md, "Hard rules".
 package assets
 

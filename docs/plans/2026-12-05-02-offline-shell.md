@@ -260,7 +260,7 @@ Each task updates the documentation its change makes wrong, in the same commit.
         keeps them), so the test helper patches `clone`; it was a harness bug, not a worker
         bug. 25 breaks, each caught once the activate test gained a foreign cache whose name
         ends with the scope (the first run missed dropping the `dradis-` prefix check).
-- [ ] 6. Home-screen app: manifest route, colour constants, icons and their generator, layout
+- [x] 6. Home-screen app: manifest route, colour constants, icons and their generator, layout
       tags (manifest link, `apple-touch-icon`, two `theme-color` with `media`,
       `apple-mobile-web-app-status-bar-style`) — `internal/web/manifest.go`,
       `internal/web/manifest_test.go`, `internal/web/server.go`, `internal/web/canary_test.go`,
@@ -271,6 +271,18 @@ Each task updates the documentation its change makes wrong, in the same commit.
       equal the base path plus `/`, every icon URL is hashed and returns a PNG of the stated
       size, headers as specified; `go run assets/genicons.go` reproduces the committed icons
       byte for byte.
+      Decided during the task:
+      - The icons are drawn by `assets/icons_test.go` (a golden-file test with an
+        `-update-icons` flag) instead of a `//go:build ignore` generator: `make check` then
+        proves the committed icons match the drawing code, with nothing to run by hand.
+      - No `mobile-web-app-capable` (the manifest's `display` covers it) and no
+        `apple-mobile-web-app-status-bar-style` (the default suits both colour schemes);
+        `apple-mobile-web-app-title` added so iOS labels the icon "DRADIS".
+      - The manifest is built once at startup and served like `sw.js` (`fileHandler`,
+        `no-cache` with ETag). Colours are named constants in `manifest.go`, filled into
+        pages by `newPage`; app.css and the icon code repeat them, with comments to keep the
+        three in step.
+      - Nine breaks, each caught.
 - [ ] 7. Design doc: the sub-path caveat strengthened (a co-tenant app can write DRADIS's
       cache and register a worker over its scope, not only read it); Safari's storage limits
       in Risks; the Risks row on shared devices matched to Cache ownership — `docs/design.md`

@@ -161,13 +161,15 @@ func (f *staticFile) serve(w http.ResponseWriter, r *http.Request, cacheControl 
 	http.ServeContent(w, r, f.name, time.Time{}, bytes.NewReader(f.content))
 }
 
-// workerHandler serves the service worker script from the base path, so its scope is the
-// base path. Browsers check it for updates on every navigation; no-cache with the ETag makes
-// an unchanged worker a 304. It never sends Service-Worker-Allowed, which would let the
-// worker claim a wider scope.
-func workerHandler(worker *staticFile) http.Handler {
+// fileHandler serves a file that must keep a fixed URL, revalidated on every use (no-cache;
+// the ETag makes an unchanged file a 304):
+//   - the service worker, from the base path so its scope is the base path. Browsers check
+//     it for updates on every navigation. Never send Service-Worker-Allowed, which would let
+//     the worker claim a wider scope.
+//   - the web app manifest.
+func fileHandler(file *staticFile, contentType string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		worker.serve(w, r, cacheRevalidate)
+		w.Header().Set("Content-Type", contentType)
+		file.serve(w, r, cacheRevalidate)
 	})
 }

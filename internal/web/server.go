@@ -39,19 +39,27 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// page is the data every page template receives.
+// page is the data every page template receives. Use newPage, which fills in the fields
+// every page shares.
 type page struct {
 	Title string
+	// ThemeLight and ThemeDark are the browser UI colours for each colour scheme.
+	ThemeLight, ThemeDark string
+}
+
+func newPage(title string) page {
+	return page{Title: title, ThemeLight: colorLight, ThemeDark: colorDark}
 }
 
 // Server serves DRADIS's pages, static assets and health check.
 type Server struct {
-	cfg    config.Config
-	db     Pinger
-	logger *slog.Logger
-	home   *template.Template
-	static *staticFiles
-	worker *staticFile
+	cfg      config.Config
+	db       Pinger
+	logger   *slog.Logger
+	home     *template.Template
+	static   *staticFiles
+	worker   *staticFile
+	manifest *staticFile
 	// assetList is the Dradis-Assets value, built once: the files can't change while running.
 	assetList string
 }
@@ -72,9 +80,14 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 	if err != nil {
 		return nil, err
 	}
+	manifest, err := buildManifest(cfg.BasePath, static)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
 		cfg: cfg, db: db, logger: logger, home: home, static: static,
 		worker:    newStaticFile("sw.js", assets.ServiceWorker()),
+		manifest:  newStaticFile("manifest.webmanifest", manifest),
 		assetList: strings.Join(static.urls(cfg.BasePath), ", "),
 	}, nil
 }
@@ -125,7 +138,9 @@ func (s *Server) routes() []route {
 	routes := []route{
 		{"GET " + base + "/{$}", http.HandlerFunc(s.handleHome)},
 		{"GET " + base + "/static/{file...}", s.static},
-		{"GET " + base + "/sw.js", workerHandler(s.worker)},
+		{"GET " + base + "/sw.js", fileHandler(s.worker, "text/javascript; charset=utf-8")},
+		{"GET " + base + "/manifest.webmanifest",
+			fileHandler(s.manifest, "application/manifest+json")},
 		{"GET " + base + "/healthz", http.HandlerFunc(s.handleHealthz)},
 	}
 	if base != "" {
@@ -137,7 +152,7 @@ func (s *Server) routes() []route {
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, s.home, page{Title: "DRADIS"}, s.pageCacheHeaders)
+	s.render(w, s.home, newPage(appName), s.pageCacheHeaders)
 }
 
 // pageCacheHeaders marks a page the service worker may cache. It's the one place that decides
