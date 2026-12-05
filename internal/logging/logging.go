@@ -60,9 +60,16 @@ func (s Secret) Reveal() string {
 	return s.reveal()
 }
 
-func (Secret) LogValue() slog.Value         { return slog.StringValue(redacted) }
-func (Secret) String() string               { return redacted }
-func (Secret) GoString() string             { return redacted }
+// LogValue redacts the secret in slog output.
+func (Secret) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+// String redacts the secret in fmt's %s and %v.
+func (Secret) String() string { return redacted }
+
+// GoString redacts the secret in fmt's %#v.
+func (Secret) GoString() string { return redacted }
+
+// MarshalJSON redacts the secret in JSON output.
 func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
 
 // UserURL is a URL a user saved (bookmark, read-later item). Together these amount to browsing
@@ -72,13 +79,18 @@ func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`
 // pages and API responses. That means fmt prints it in full: never put one in an error message.
 type UserURL string
 
+// LogValue redacts the URL in slog output.
 func (UserURL) LogValue() slog.Value { return slog.StringValue(redacted) }
 
-// standardMethods are logged as-is; anything else is logged as otherMethod.
-var standardMethods = map[string]bool{
-	http.MethodGet: true, http.MethodHead: true, http.MethodPost: true, http.MethodPut: true,
-	http.MethodPatch: true, http.MethodDelete: true, http.MethodOptions: true,
-	http.MethodConnect: true, http.MethodTrace: true,
+// isStandardMethod reports whether method is a standard HTTP method, which is logged as-is;
+// anything else is logged as otherMethod.
+func isStandardMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+		return true
+	}
+	return false
 }
 
 // Requests logs one line per request: method, matched route pattern, status and duration.
@@ -93,7 +105,7 @@ func Requests(logger *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(recorder, r)
 
 		method := r.Method
-		if !standardMethods[method] {
+		if !isStandardMethod(method) {
 			method = otherMethod
 		}
 		route := r.Pattern

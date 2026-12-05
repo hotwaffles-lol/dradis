@@ -42,7 +42,8 @@ func TestBodyLimits(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "/", bytes.NewReader(make([]byte, tt.size)))
+			req := httptest.NewRequestWithContext(t.Context(),
+				"POST", "/", bytes.NewReader(make([]byte, tt.size)))
 			if tt.chunked {
 				req.ContentLength = -1
 			}
@@ -59,7 +60,7 @@ func TestBodyLimits(t *testing.T) {
 func TestRejectLargeBodyBeforeHandler(t *testing.T) {
 	called := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true })
-	req := httptest.NewRequest("POST", "/", strings.NewReader("x"))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader("x"))
 	req.ContentLength = maxBodyBytes + 1
 	rec := httptest.NewRecorder()
 	RejectLargeBody(next).ServeHTTP(rec, req)

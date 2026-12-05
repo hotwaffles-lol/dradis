@@ -79,9 +79,15 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// testClient has a timeout, unlike http.DefaultClient, so a hung server fails the test
+// instead of hanging it.
+func testClient() *http.Client {
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
 func listenLocal(t *testing.T) net.Listener {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -108,12 +114,13 @@ func TestServeStartsAndStopsCleanly(t *testing.T) {
 	go func() { done <- serve(ctx, logging.New(&logs), cfg, listener, shutdownTimeout) }()
 
 	// The listener is already open, so this connects even if Serve hasn't started yet.
-	req, err := http.NewRequest("GET", "http://"+listener.Addr().String()+"/healthz", nil)
+	req, err := http.NewRequestWithContext(t.Context(),
+		"GET", "http://"+listener.Addr().String()+"/healthz", nil)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	req.Host = cfg.BaseURL.Host // the port differs, and the Host check wants an exact match
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testClient().Do(req)
 	if err != nil {
 		t.Fatalf("GET /healthz: %v", err)
 	}
@@ -157,9 +164,14 @@ func TestServeHTTPCancelsHandlersAfterShutdownTimeout(t *testing.T) {
 	// A POST whose body the handler never reads: net/http then has no background read on the
 	// connection, so closing the connection alone wouldn't cancel the request context. Only
 	// the cancelled base context does.
+	req, err := http.NewRequestWithContext(t.Context(), "POST",
+		"http://"+listener.Addr().String()+"/", strings.NewReader("unread body"))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
 	go func() {
-		resp, err := http.Post("http://"+listener.Addr().String()+"/", "text/plain",
-			strings.NewReader("unread body"))
+		// The request fails when the server closes the connection, which is expected.
+		resp, err := testClient().Do(req)
 		if err == nil {
 			resp.Body.Close()
 		}

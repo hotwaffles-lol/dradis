@@ -30,7 +30,8 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 			handler := srv.Handler()
 
 			send := func(method, path string, body []byte, edit func(*http.Request)) {
-				req := httptest.NewRequest(method, path, bytes.NewReader(body))
+				req := httptest.NewRequestWithContext(t.Context(),
+					method, path, bytes.NewReader(body))
 				addCanaryHeaders(req)
 				if edit != nil {
 					edit(req)
@@ -68,7 +69,7 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 			panicking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				panic(logCanary + r.URL.String())
 			})
-			req := httptest.NewRequest("GET", b+"/?q="+logCanary, nil)
+			req := httptest.NewRequestWithContext(t.Context(), "GET", b+"/?q="+logCanary, nil)
 			addCanaryHeaders(req)
 			Recover(srv.logger, panicking).ServeHTTP(httptest.NewRecorder(), req)
 			if err := db.Close(); err != nil {
@@ -96,7 +97,7 @@ func newCanaryServer(t *testing.T, basePath string, logs *bytes.Buffer) (*Server
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
-	db, err := store.Open(filepath.Join(t.TempDir(), "data"))
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "data"))
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}

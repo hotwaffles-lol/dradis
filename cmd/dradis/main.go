@@ -43,7 +43,8 @@ func main() {
 
 func run(args []string, stderr io.Writer) int {
 	if len(args) != 1 || args[0] != "serve" {
-		fmt.Fprintln(stderr, usage)
+		// If stderr itself can't be written, there's nowhere left to report that.
+		_, _ = fmt.Fprintln(stderr, usage)
 		return exitUsage
 	}
 	logger := logging.New(stderr)
@@ -62,7 +63,7 @@ func run(args []string, stderr io.Writer) int {
 		return exitError
 	}
 	// Listen before anything else, so a port already in use fails startup cleanly.
-	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
 		logger.Error("can't listen", "error", err)
 		return exitError
@@ -82,7 +83,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, listener
 		logger.Warn(warning)
 	}
 
-	db, err := store.Open(cfg.DataDir)
+	db, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}

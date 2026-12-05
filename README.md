@@ -55,7 +55,7 @@ Away from localhost, browsers only allow offline support and passkeys over HTTPS
 
 ## Develop
 
-`make check` runs `gofmt`, `go vet`, `staticcheck`, a `go.mod` tidiness check and the tests
+`make check` runs `gofmt`, `go vet`, `golangci-lint`, a `go.mod` tidiness check and the tests
 with the race detector, the same as CI. The race detector needs a C compiler (Xcode Command
 Line Tools on macOS, `gcc` on Linux). The first run downloads the pinned dev tools.
 

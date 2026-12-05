@@ -115,7 +115,7 @@ func (c Config) listenPortMismatch() bool {
 	}
 	basePort := c.BaseURL.Port()
 	if basePort == "" {
-		basePort = defaultPorts[c.BaseURL.Scheme]
+		basePort, _ = defaultPort(c.BaseURL.Scheme)
 	}
 	return listenPort != basePort
 }
@@ -162,7 +162,16 @@ func parseDataDir(value string) (string, error) {
 	return dir, nil
 }
 
-var defaultPorts = map[string]string{"http": "80", "https": "443"}
+// defaultPort returns scheme's default port, and false for any scheme DRADIS doesn't serve.
+func defaultPort(scheme string) (string, bool) {
+	switch scheme {
+	case "http":
+		return "80", true
+	case "https":
+		return "443", true
+	}
+	return "", false
+}
 
 // pathSegment allows URL-safe unreserved characters only (RFC 3986), so a base path never
 // needs escaping and can be concatenated into links and routes as-is.
@@ -173,7 +182,7 @@ func parseBaseURL(value string) (url.URL, error) {
 	if err != nil {
 		return url.URL{}, fmt.Errorf("not a valid URL: %w", err)
 	}
-	if _, ok := defaultPorts[u.Scheme]; !ok {
+	if _, ok := defaultPort(u.Scheme); !ok {
 		return url.URL{}, fmt.Errorf("must start with http:// or https://, got %q", value)
 	}
 	if u.Hostname() == "" {
@@ -203,7 +212,7 @@ func parseBaseURL(value string) (url.URL, error) {
 // such as a trailing colon with no port, is only lowercased, so it won't match a valid host.
 func CanonicalHost(scheme, hostport string) string {
 	host, port, err := net.SplitHostPort(hostport)
-	if err != nil || port != defaultPorts[scheme] {
+	if want, _ := defaultPort(scheme); err != nil || port != want {
 		return strings.ToLower(hostport)
 	}
 	host = strings.ToLower(host)

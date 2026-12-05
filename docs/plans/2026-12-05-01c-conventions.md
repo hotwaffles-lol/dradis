@@ -25,7 +25,8 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
   structure (packages, files, dependency direction, interfaces), how we write Go (errors,
   context, concurrency, tests, SQL, HTTP), and features to avoid. Generics: allowed only
   for code that is genuinely identical across types, never speculatively.
-- **`golangci-lint` v2**, pinned in `tools/go.mod`, config in `.golangci.yml`. It runs
+- **`golangci-lint` v2**, pinned in `tools/golangci-lint/go.mod` (one module per tool; see
+  task 2), config in `.golangci.yml`. It runs
   `staticcheck` itself, so the standalone tool is removed. Enabled beyond the defaults:
   `errorlint`, `lll` (100), `depguard` (the approved modules in `docs/design.md`),
   `forbidigo` (the banned identifiers below), `gosec`, `rowserrcheck`, `sqlclosecheck`,
@@ -38,7 +39,7 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
   `log.Print*` (outside `internal/web/limits.go`, which builds the server's error log),
   `os.Exit` outside `cmd/`, `fmt.Print*`, `math/rand` imports (via `depguard`), `ioutil`,
   `reflect` and `unsafe` (via `depguard`).
-- **`actionlint`**, pinned in `tools/go.mod`, runs in `make check` against
+- **`actionlint`**, pinned in `tools/actionlint/go.mod`, runs in `make check` against
   `.github/workflows/`.
 - **Fuzz tests** with Go's built-in fuzzing (standard library, no dependency). Seed corpora
   run as ordinary tests in `make check`; `make fuzz` runs each target for `FUZZTIME`
@@ -62,7 +63,7 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
       rows can't wrap; `docs/design.md` already has such rows). `log.New` (used for the
       server's error log) isn't banned, only `log.Print*`/`Fatal*`/`Panic*`, so
       `internal/web/limits.go` needs no exception.
-- [ ] 2. `golangci-lint` replaces `staticcheck`: `tools/go.mod`, `.golangci.yml`, `Makefile`
+- [x] 2. `golangci-lint` replaces `staticcheck`: `tools/go.mod`, `.golangci.yml`, `Makefile`
       `lint`, fix findings — `tools/`, `.golangci.yml`, `Makefile`, `docs/design.md`
       (approved dev tools), `README.md`, `AGENTS.md` (commands)  (standard)
       Verify: `make check` passes; `staticcheck` is gone from `tools/go.mod`; one deliberate
@@ -70,6 +71,26 @@ in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and 
       `init()`, a 101-character line, an unapproved import, `math/rand`) each fails `make
       lint`, one at a time. If the linters report more than ~20 findings, stop and report
       before fixing.
+      Decided during the task:
+      - **One module per tool** (`tools/<name>/go.mod`), the plan's fallback: actionlint
+        wouldn't build in the shared module, because golangci-lint pulls in a newer,
+        incompatible version of a YAML library. `make` runs tools with
+        `$(call tool,<name>)`; `tidy-check`, CI caching and Dependabot cover `tools/*`.
+      - **Findings:** 15 in app code, all fixed without behaviour changes. `store.Open` takes a
+        `ctx`; `net.ListenConfig.Listen` takes `run`'s ctx; the `defaultPorts` and
+        `standardMethods` maps became switch functions; `assets.Templates`/`Static` became
+        functions; doc comments on `Secret`/`UserURL` methods; `%w` for the rollback error;
+        `errors.Is` for `http.ErrAbortHandler`. One `//nolint:gosec` in `store.Open` (file
+        path from operator config, not request data): **needs the maintainer's approval**.
+      - **Tests** (maintainer's choice, "same rules, narrow carve-outs"): 42 context-less calls
+        now pass `t.Context()` (the first count of 15 was golangci-lint hiding repeats; the
+        config now reports everything), `errors.Is` for abort panics, a test HTTP client with
+        a timeout. Carve-outs in `.golangci.yml`: errcheck for `Close`/`Rollback` in tests,
+        and gosec in tests.
+      - Breaks, one at a time: unchecked error, `http.DefaultClient`, `init()`, a
+        101-character line, an unapproved module, `math/rand`, a mutable global; each caught
+        by the expected linter. `math/rand/v2` passes depguard but gosec flags it as weak
+        randomness; the rule in `AGENTS.md` now asks for a `//nolint:gosec` with a reason.
 - [ ] 3. `actionlint` in `make check` — `tools/go.mod`, `Makefile`  (simple)
       Verify: passes on `ci.yml`; a misspelled key in a scratch copy of the workflow fails.
 - [ ] 4. Fuzz tests and `make fuzz` — `internal/config/`, `internal/web/clientip_test.go`,

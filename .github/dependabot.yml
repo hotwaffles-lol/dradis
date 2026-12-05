@@ -4,7 +4,7 @@ updates:
   - package-ecosystem: gomod
     directories:
       - /
-      - /tools
+      - /tools/*
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

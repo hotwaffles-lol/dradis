@@ -149,7 +149,7 @@ approval.
 | `any` in a function signature | A concrete type or a small interface | review |
 | Embedding a struct in an exported type to "inherit" methods | A named field; embedding is fine for wrappers like `statusRecorder` | review |
 | `http.DefaultClient`, `http.Get`/`Post`/`Head`, `http.ListenAndServe`, `http.Handle`/`HandleFunc`, `http.DefaultServeMux` | No timeouts, or global state. Use `web.NewHTTPServer`, the server's mux, `internal/fetch` | lint: forbidigo |
-| `math/rand` | `crypto/rand` (`internal/id`); `math/rand/v2` only for non-security jitter | lint: depguard |
+| `math/rand` | `crypto/rand` (`internal/id`). `math/rand/v2` only for non-security jitter, marked `//nolint:gosec // <why it's not security-sensitive>` | lint: depguard, gosec |
 | `log.Fatal*`, `log.Print*`, `fmt.Print*`, `os.Exit` outside `main` | Return errors up to `main`; log with slog | lint: forbidigo |
 | `io/ioutil` | `io` and `os` (deprecated since Go 1.16) | lint: depguard, staticcheck |
 | `text/template`, `template.HTML` and other trusted types | Hard rule 2 | `internal/policy` |
@@ -158,18 +158,19 @@ approval.
 ## Commands
 
 ```sh
-make check        # gofmt, go vet, staticcheck, go.mod tidiness, go test -race: before every
-                  # commit; CI runs the same
+make check        # gofmt, go vet, golangci-lint, go.mod tidiness, go test -race: before
+                  # every commit; CI runs the same
 make vuln         # govulncheck (needs the network); CI runs it
 make build-nocgo  # proves the binary builds without a C compiler; CI runs it
 make fmt          # gofmt -w .
 make build        # ./dradis
 ```
 
-`-race` needs a C compiler (Xcode Command Line Tools on macOS). Dev tools (`staticcheck`,
-`govulncheck`) are pinned in `tools/go.mod`, a separate module, so their dependencies never
-change DRADIS's own; `make` runs them with `go tool -modfile=tools/go.mod`. Update them with
-`cd tools && go get -tool <module>@latest && go mod tidy`.
+`-race` needs a C compiler (Xcode Command Line Tools on macOS). Each dev tool is pinned in its
+own module, `tools/<name>/go.mod`, so its dependencies never change DRADIS's or another
+tool's; `make` runs it with `go tool -modfile=tools/<name>/go.mod <name>`. Update one with
+`cd tools/<name> && go get -tool <module>@latest && go mod tidy`. To add a tool, create
+`tools/<name>/` the same way (the directory name must match the command name).
 
 ## Git
 

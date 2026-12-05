@@ -24,7 +24,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            tools/go.sum
+            tools/*/go.sum
       - run: make check
       - run: make build-nocgo
       - run: make vuln

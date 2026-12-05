@@ -1,0 +1,122 @@
+# golangci-lint v2 configuration. Each linter here enforces a rule in AGENTS.md, "Go
+# conventions"; change the rule there first. Run with `make lint`.
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose # HTTP response bodies are closed
+    - depguard # only approved modules; no reflect, unsafe, math/rand, ioutil
+    - errorlint # errors.Is/As, never == or type assertions
+    - forbidigo # banned identifiers (see below)
+    - gochecknoglobals # no mutable package-level state
+    - gochecknoinits # no init()
+    - gosec # common security mistakes
+    - lll # 100-character lines
+    - misspell
+    - noctx # outbound HTTP requests carry a context
+    - nolintlint # every //nolint names its linter and gives a reason
+    - revive # doc comments, naked returns, dot and blank imports
+    - rowserrcheck # rows.Err() is checked
+    - sqlclosecheck # rows and statements are closed
+
+  settings:
+    lll:
+      line-length: 100
+      # Matches .editorconfig, so the editor's column and the linter's agree.
+      tab-width: 4
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+    depguard:
+      rules:
+        main:
+          # Only the standard library, DRADIS itself and the modules approved in
+          # docs/design.md ("Dependencies (approved)"). Adding one there means adding it here.
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/hotwaffles-lol/dradis
+            - modernc.org/sqlite
+            - github.com/go-webauthn/webauthn
+            - github.com/tetratelabs/wazero
+          deny:
+            - pkg: math/rand$
+              desc: use crypto/rand (internal/id); math/rand/v2 only for non-security jitter
+            - pkg: reflect
+              desc: write plain typed code (AGENTS.md, "Features to avoid")
+            - pkg: unsafe
+              desc: not needed; breaks memory safety (AGENTS.md, "Features to avoid")
+            - pkg: io/ioutil
+              desc: deprecated; use io and os
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^http\.(DefaultClient|DefaultServeMux|Handle|HandleFunc|Get|Head|Post|PostForm)$
+          msg: global HTTP client or mux, no timeouts; use the server's mux or internal/fetch
+        - pattern: ^http\.ListenAndServe(TLS)?$
+          msg: no timeouts; use web.NewHTTPServer
+        - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
+          msg: log through the injected *slog.Logger
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: log through the injected *slog.Logger, or write to an io.Writer you were given
+        - pattern: ^os\.Exit$
+          msg: return an error up to main; only cmd/ may exit
+
+    revive:
+      # Listing rules replaces revive's defaults, so its useful defaults are repeated here.
+      rules:
+        - name: bare-return
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: var-declaration
+        - name: var-naming
+
+  exclusions:
+    rules:
+      # main is the one place allowed to exit.
+      - path: ^cmd/
+        linters: [forbidigo]
+        text: os\.Exit
+      # Test tables and fixtures are package-level by convention; tests can't leak state
+      # into the app.
+      - path: _test\.go$
+        linters: [gochecknoglobals]
+      # Cleanup in tests: a failed Close or Rollback of a test resource would surface as a
+      # failure elsewhere, and checking each one adds noise without catching anything.
+      - path: _test\.go$
+        linters: [errcheck]
+        text: Error return value of `[^`]+\.(Close|Rollback)` is not checked
+      # Tests build deliberately insecure fixtures (bare cookies, files read by variable).
+      - path: _test\.go$
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt
+
+issues:
+  # Report everything; the defaults hide repeats, which makes counts misleading.
+  max-issues-per-linter: 0
+  max-same-issues: 0

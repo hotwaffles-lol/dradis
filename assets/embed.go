@@ -20,12 +20,11 @@ import (
 //go:embed templates static
 var files embed.FS
 
-var (
-	// Templates holds the *.html templates, at the root of the FS.
-	Templates = mustSub("templates")
-	// Static holds files served under /static/, at the root of the FS.
-	Static = mustSub("static")
-)
+// Templates returns the *.html templates, at the root of the FS.
+func Templates() fs.FS { return mustSub("templates") }
+
+// Static returns the files served under /static/, at the root of the FS.
+func Static() fs.FS { return mustSub("static") }
 
 // mustSub panics only if dir isn't a valid path, which the embed directive above rules out.
 func mustSub(dir string) fs.FS {
