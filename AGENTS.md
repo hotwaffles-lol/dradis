@@ -5,7 +5,8 @@ start page: one Go binary, one SQLite file, server-rendered HTML.
 
 - **Architecture and decisions:** [`docs/design.md`](docs/design.md). Read it before changing
   anything structural.
-- **Current work:** the plan for the chunk in progress in [`docs/plans/`](docs/plans/).
+- **Where things stand:** [`docs/plans/README.md`](docs/plans/README.md): status of every
+  chunk, how to start the next one, and open items carried over. Start there.
 
 ## Documentation lives with the code, and stays current
 
@@ -22,6 +23,7 @@ Where documentation goes (one place per fact; link instead of repeating):
 | Architecture, cross-cutting decisions, rejected alternatives | `docs/design.md` |
 | What DRADIS is, how to install and run it | `README.md` |
 | Plan for a chunk of work, and how it actually went | `docs/plans/` |
+| Chunk status, carried-over items | `docs/plans/README.md` |
 
 When you change behaviour, check each layer above for anything now wrong: doc comments on the
 code *and its callers*, the nearest `AGENTS.md`, `docs/design.md`, `README.md`. Delete text that
@@ -55,8 +57,12 @@ need the maintainer's approval.
   anything that differed from the plan.
 - If a task turns out bigger than planned, or the plan is wrong, stop and amend the plan rather
   than diverging silently.
+- After each task, report what changed and what was checked, and wait for the maintainer
+  before starting the next.
 - **Tests first** for anything with logic. After a test passes, break the code on purpose and
-  confirm the test fails, so you know it tests what it claims.
+  confirm the test fails, so you know it tests what it claims. Do one break at a time, back
+  up the file first, restore it after, and confirm the tree is clean (`git diff`) before the
+  next break; stacked breaks give misleading results.
 - **Dependencies:** standard library first. The approved third-party modules are listed in
   `docs/design.md`; anything else needs the maintainer's approval before it's added.
 - **Conventions:** handle every error explicitly (no empty error branches); name repeated or

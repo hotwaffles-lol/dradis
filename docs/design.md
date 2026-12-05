@@ -74,7 +74,8 @@ internal/auth/         mode switch, sessions, passkeys, API tokens
 internal/audit/        audit trail
 internal/widget/       widget contract + registry
 internal/widgets/      clock/, bookmarks/, readlater/ (built-ins)
-internal/web/          page handlers, middleware
+internal/web/          page handlers, middleware, client IP
+internal/policy/       repo-wide tests enforcing the hard rules (no runtime code)
 internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
@@ -176,7 +177,8 @@ attacks it stops don't apply here (no passwords, no public signup, unguessable l
 tokens). Public deployments can add edge filtering (Cloudflare, Caddy) without app changes.
 
 **Server limits (chunk 1):** `ReadHeaderTimeout`, read/write/idle timeouts, maximum header
-size, and per-route maximum body size.
+size, and a 1 MiB default body cap that routes needing more (image upload) raise explicitly
+(`internal/web/limits.go`).
 
 **Rate limits (chunk 3 onwards):** in-memory token buckets, written in-house (no dependency),
 reset on restart. Throttle, never lock accounts, because lockouts let an attacker lock the
@@ -340,7 +342,8 @@ All server-side fetches go through one hardened client:
 - Strict CSP, no inline scripts; `Cross-Origin-Opener-Policy: same-origin`,
   `Permissions-Policy` denying unused features, `Referrer-Policy: no-referrer`.
 - Tokens, invite links and session IDs stored only as hashes.
-- Data directory created `0700`, database file `0600`.
+- Data directory created `0700`, database file `0600`; startup warns if an existing data
+  directory is open to other accounts.
 - Listen on `127.0.0.1` unless configured otherwise.
 
 ### Time
@@ -410,7 +413,8 @@ file while the server runs is not safe in WAL mode.
 
 ## Build chunks
 
-Each chunk ships something usable and gets its own plan when it starts.
+Each chunk ships something usable and gets its own plan when it starts. Progress and
+carried-over items: [`plans/README.md`](plans/README.md).
 
 1. **Skeleton:** Go server, SQLite, migrations runner, config, IDs, logging rules, Host check,
    security headers, server timeouts and size limits, trusted-proxy client IP,
