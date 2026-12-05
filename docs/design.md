@@ -97,6 +97,12 @@ Standard library first (`net/http` routing, `html/template`, `embed`, `log/slog`
 `oksvg`/`rasterx` were approved earlier and then dropped: they appear unmaintained, and Go
 cannot interrupt a runaway conversion in-process, whereas wazero can cancel execution.
 
+Dev tools, pinned in their own module (`tools/go.mod`) so they never enter DRADIS's module
+graph or binary:
+
+- `honnef.co/go/tools/cmd/staticcheck`, the standard Go linter beyond `go vet`.
+- `golang.org/x/vuln/cmd/govulncheck`, the Go team's vulnerability scanner.
+
 Any other dependency needs explicit approval.
 
 ### Page load

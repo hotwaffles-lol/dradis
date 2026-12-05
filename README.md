@@ -55,11 +55,13 @@ Away from localhost, browsers only allow offline support and passkeys over HTTPS
 
 ## Develop
 
-`make check` runs `gofmt`, `go vet` and the tests with the race detector, the same as CI.
-The race detector needs a C compiler (Xcode Command Line Tools on macOS, `gcc` on Linux).
+`make check` runs `gofmt`, `go vet`, `staticcheck`, a `go.mod` tidiness check and the tests
+with the race detector, the same as CI. The race detector needs a C compiler (Xcode Command
+Line Tools on macOS, `gcc` on Linux). The first run downloads the pinned dev tools.
 
 ```sh
 make check
+make vuln    # scan dependencies for known vulnerabilities (needs the network)
 make fmt     # format everything
 ```
 

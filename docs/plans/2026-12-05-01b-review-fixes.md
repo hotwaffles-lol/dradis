@@ -63,7 +63,7 @@ carried over from chunk 1's review are done.
 
 ## Tasks
 
-- [ ] 1. Tooling: `tools/go.mod`; `Makefile` targets `lint`, `tidy-check`, `vuln`,
+- [x] 1. Tooling: `tools/go.mod`; `Makefile` targets `lint`, `tidy-check`, `vuln`,
       `build-nocgo`, with `lint` and `tidy-check` in `check`; CI runs `make check`,
       `make vuln` and `make build-nocgo`; `.github/dependabot.yml`; fix whatever
       `staticcheck` reports — `tools/`, `Makefile`, `.github/`, `docs/design.md` (approved
@@ -72,6 +72,10 @@ carried over from chunk 1's review are done.
       deliberate staticcheck violation (unused variable in a test) and an untidy `go.mod`
       each make `make check` fail. If staticcheck reports more than a handful of findings,
       stop and report before fixing.
+      Decided during the task: staticcheck v0.8.2 and govulncheck v1.10.0 found nothing.
+      The tools want `golang.org/x/sys` v0.50.0 while DRADIS uses v0.49.0, which is exactly
+      the drift the separate module prevents. `tidy-check` checks both modules; CI's Go cache
+      keys on both `go.sum` files. Both deliberate breaks failed `make check` as expected.
 - [ ] 2. Rename root `web/` to `assets/` — `assets/`, `internal/web/server.go`,
       `docs/design.md`, `internal/web/AGENTS.md`  (simple)
       Verify: `make check`; `grep` finds no stale `web/templates`, `web/static` or

@@ -1,4 +1,4 @@
-# Runs the same checks as `make check` locally.
+# Runs the same checks as `make check` locally, plus the vulnerability scan and cgo-free build.
 name: CI
 
 on:
@@ -14,11 +14,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Actions pinned to commit SHAs, since a tag can be moved to different code.
+      # Actions pinned to commit SHAs, since a tag can be moved to different code. Dependabot
+      # (.github/dependabot.yml) proposes updates.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
       - run: make check
+      - run: make build-nocgo
+      - run: make vuln
