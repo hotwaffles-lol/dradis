@@ -177,7 +177,10 @@ func (s *Store) apply(ctx context.Context, m migration) (err error) {
 		// ErrTxDone means Commit already ended the transaction (and failed); there's no
 		// second fault to report.
 		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
-			err = fmt.Errorf("%w (rollback also failed: %w)", err, rbErr)
+			// %v, not %w: the migration error is the cause callers should inspect; the
+			// rollback failure is extra detail.
+			//nolint:errorlint // see above
+			err = fmt.Errorf("%w (rollback also failed: %v)", err, rbErr)
 		}
 	}()
 

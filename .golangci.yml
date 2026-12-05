@@ -24,7 +24,7 @@ linters:
   settings:
     lll:
       line-length: 100
-      # Matches .editorconfig, so the editor's column and the linter's agree.
+      # Matches tab_width in .editorconfig, so the editor's column and the linter's agree.
       tab-width: 4
 
     nolintlint:
@@ -68,7 +68,9 @@ linters:
           msg: return an error up to main; only cmd/ may exit
 
     revive:
-      # Listing rules replaces revive's defaults, so its useful defaults are repeated here.
+      # Listing rules replaces revive's defaults, so the useful ones are repeated here. Left
+      # out: empty-block (staticcheck SA9003 covers it) and unused-parameter (handlers and
+      # interface methods often must accept parameters they don't use).
       rules:
         - name: bare-return
         - name: blank-imports
@@ -108,7 +110,8 @@ linters:
       - path: _test\.go$
         linters: [errcheck]
         text: Error return value of `[^`]+\.(Close|Rollback)` is not checked
-      # Tests build deliberately insecure fixtures (bare cookies, files read by variable).
+      # All of gosec is off in tests: they build deliberately insecure fixtures (bare
+      # cookies, files read by variable), and test code never runs in production.
       - path: _test\.go$
         linters: [gosec]
 
@@ -120,3 +123,4 @@ issues:
   # Report everything; the defaults hide repeats, which makes counts misleading.
   max-issues-per-linter: 0
   max-same-issues: 0
+  uniq-by-line: false

@@ -6,7 +6,8 @@
 # affect DRADIS's module graph or another tool's (golangci-lint and actionlint need
 # incompatible versions of a YAML library). Run one with $(call tool,<name>).
 tool = go tool -modfile=tools/$(1)/go.mod $(1)
-TOOL_DIRS = $(wildcard tools/*)
+# Only directories holding a go.mod, so a stray file under tools/ can't break tidy-check.
+TOOL_DIRS = $(patsubst %/go.mod,%,$(wildcard tools/*/go.mod))
 
 check: fmt-check vet lint actionlint tidy-check test
 

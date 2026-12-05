@@ -134,3 +134,32 @@ Agreed with the maintainer on 2026-12-05:
 ## Open questions
 
 None.
+
+## Outcome (2026-12-05)
+
+Done: all four tasks checked; goal met. `make check`, `make fuzz FUZZTIME=10s` and
+`make vuln` pass locally. CI still hasn't run (the repo isn't on GitHub yet).
+
+- **Differed from the plan:** one module per tool instead of a shared `tools/go.mod`
+  (actionlint and golangci-lint conflict); the linters' first count (56) hid repeats, and
+  the real total was 83, mostly mechanical `t.Context()` changes in tests; tests follow the
+  same rules with two carve-outs the maintainer chose.
+- **Code review** found one blocking issue, fixed: `AGENTS.md` allowed package-level lookup
+  tables, which `gochecknoglobals` rejects. Also fixed:
+  - Rules tagged with a linter that doesn't enforce them as configured (`_ =` discards,
+    blank imports outside `internal/store`, hard rule 4 in logs, SQL only in
+    `internal/store`) are now tagged "review"; `%w` is credited to errorlint.
+  - The `doc.go` rule contradicted `internal/web` and `internal/store`; it now says the
+    package doc goes in the main file, or `doc.go` when there's no obvious one.
+  - Two lint fixes had changed behaviour slightly, against this chunk's non-goals; both
+    restored with a justified `//nolint:errorlint`: `Recover` matches
+    `http.ErrAbortHandler` with `==`, like net/http, and the rollback error is `%v` so
+    `errors.Is` sees only the migration's own error.
+  - `uniq-by-line: false`, so golangci-lint reports every finding; `.editorconfig` now sets
+    the tab width `lll` assumes; `TOOL_DIRS` ignores stray files under `tools/`; config
+    comments corrected.
+- **Needs the maintainer's approval** (`AGENTS.md`: every `//nolint` does):
+  `internal/store/store.go` (`gosec`, file path from operator config),
+  `internal/web/middleware.go` and `internal/store/migrate.go` (`errorlint`, above).
+- **Left as is:** `FuzzLoad` and `TestLoadDefaults` depend on `internal/config/data` not
+  existing as a file; `testServer` keeps a `*testing.T` rather than taking one per call.
