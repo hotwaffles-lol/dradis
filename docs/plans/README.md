@@ -8,6 +8,7 @@ Start here when picking up work. The chunks themselves are defined in
 | # | Chunk | Status | Plan |
 |---|---|---|---|
 | 1 | Skeleton | **Done** (2026-12-05), merged to `main` | [`2026-12-03-01-skeleton.md`](2026-12-03-01-skeleton.md) |
+| 1b | Review fixes | **Done** (2026-12-05), merged to `main` | [`2026-12-05-01b-review-fixes.md`](2026-12-05-01b-review-fixes.md) |
 | 2 | Offline shell | **Next.** No plan yet | |
 | 3 | Users and passkey login | Not started | |
 | 4 | Widget contract and layout | Not started | |
@@ -39,21 +40,20 @@ Update this table in the same commit that changes a chunk's state.
 Open items from earlier chunks. Fold each into a plan (or reject it, with a reason) and then
 remove it from here.
 
-### From chunk 1's review
+### From chunk 1b's review
 
-- **Port-only change gives 421 everywhere.** Setting `DRADIS_LISTEN` to another port while
-  `DRADIS_BASE_URL` keeps its default makes every request fail the Host check, with no
-  warning. Add a startup warning in `config.Warnings` when the listen port and base URL port
-  differ on a loopback base URL. Small; do early in chunk 2.
-- **Second Ctrl-C doesn't force quit** (`cmd/dradis/main.go`): call `stop()` once
-  `ctx.Done()` fires so a second signal kills the process.
-- **Over-limit chunked bodies keep the connection open** (`internal/web/limits.go`):
-  `MaxBytesReader` gets the logging middleware's wrapper, not net/http's writer, so it can't
-  ask for the connection to be closed. Harmless; fix if limits are touched again.
-- **No store test for special characters in the data path** (space, `%`, `?`, `#`). Checked
-  by hand in review; add one case to `internal/store/store_test.go`.
-- **`internal/id` repeats the random length** in its validation regex instead of deriving
-  it from `randomLen`.
+- **No request log line when a connection is aborted** (`internal/logging/logging.go`):
+  `Requests` logs after `next` returns, so a re-panic of `http.ErrAbortHandler` (deliberate
+  abort, or a panic after the response started) skips it. The "handler panicked" line still
+  appears for panics. Fix by logging in a `defer` if it matters.
+- **`/healthz` waits on the single write connection** (`internal/store/store.go`, `Ping`):
+  a write transaction longer than the 2 s health timeout (a slow migration, say) makes the
+  health check return 503. Decide whether that's the wanted signal before chunk 8's
+  container health check.
+- **`make vuln` in CI** turns a PR red when a new vulnerability is published or the
+  vulnerability database is unreachable. Policy choice; revisit if it gets noisy.
+- **Hijacked connections and `Recover`**: after a handler hijacks the connection and then
+  panics, `Recover` tries to write a 500 to it. No handler hijacks today (WebSockets would).
 
 ### For chunk 2 to settle while planning
 

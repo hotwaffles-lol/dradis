@@ -79,10 +79,12 @@ internal/policy/       repo-wide tests enforcing the hard rules (no runtime code
 internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
-web/                   embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
+assets/                embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
+tools/                 separate Go module pinning dev tools (staticcheck, govulncheck)
 ```
 
-`web/` sits at the repo root because `//go:embed` cannot reach parent directories.
+`assets/` sits at the repo root because `//go:embed` cannot reach parent directories. It isn't
+called `web/` so its package name doesn't clash with `internal/web`.
 
 ### Dependencies (approved)
 
@@ -96,6 +98,12 @@ Standard library first (`net/http` routing, `html/template`, `embed`, `log/slog`
 
 `oksvg`/`rasterx` were approved earlier and then dropped: they appear unmaintained, and Go
 cannot interrupt a runaway conversion in-process, whereas wazero can cancel execution.
+
+Dev tools, pinned in their own module (`tools/go.mod`) so they never enter DRADIS's module
+graph or binary:
+
+- `honnef.co/go/tools/cmd/staticcheck`, the standard Go linter beyond `go vet`.
+- `golang.org/x/vuln/cmd/govulncheck`, the Go team's vulnerability scanner.
 
 Any other dependency needs explicit approval.
 
@@ -287,8 +295,10 @@ history.
 - **Errors:** Go's `*url.Error` and network errors include the URL; `internal/fetch` strips it
   before an error can reach a log.
 - **Server internals:** `net/http`'s own error log (which quotes client addresses and panic
-  values) is replaced by one fixed message. Template render failures log only the template
-  name, because execution errors can quote page data.
+  values) is replaced by one fixed message. Handler panics are recovered by middleware and
+  logged with the route and the stack's function names and lines: never the panic value or
+  argument values. Template render failures log
+  only the template name, because execution errors can quote page data.
 - **Format:** JSON lines on stderr, timestamps in UTC.
 - **Canary test:** every request flow runs with distinctive canary values; the build fails if
   any appears in log output or the audit table.
@@ -374,6 +384,12 @@ Two supported installs, built from the same code, both documented and tested:
 Health checks: the `Host` check has no exemptions, so container health checks use a
 `dradis healthcheck` subcommand that requests `/healthz` with the configured host (the image
 has no `curl` anyway).
+
+Database connections: one SQLite file in WAL mode, opened as two pools. Writes go through a
+single connection, so they queue in Go rather than fight over SQLite's lock; reads use a few
+read-only connections that run alongside the writer. `synchronous=NORMAL`: never corrupts,
+but a power cut or OS crash can lose the last few commits (an app crash loses nothing).
+Details in `internal/store`.
 
 Backups: `dradis backup` uses SQLite's online backup (or `VACUUM INTO`). Copying the database
 file while the server runs is not safe in WAL mode.

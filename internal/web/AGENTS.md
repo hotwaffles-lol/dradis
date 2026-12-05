@@ -9,16 +9,18 @@ for changing it.
   (`"GET " + base + "/x"`). Don't wrap the mux in `http.StripPrefix`: it hands handlers a
   copy of the request, so the request log can't see the matched pattern.
 - Links in templates go through `{{path "/x"}}`; never hard-code a leading `/`
-  (`web/embed_test.go` checks templates; `internal/policy` checks CSS `url()`s).
+  (`assets/embed_test.go` checks templates; `internal/policy` checks CSS `url()`s).
 - Test new routes under both base paths (`forEachBasePath` in `server_test.go`).
 - The log canary test (`canary_test.go`) fails if a route in `routes()` is never requested.
   Add a request for each new route there, with the canary in whatever the route reads.
 
 ## Middleware
 
-Order, outermost first: request log → security headers → Host check → body limit → routes.
+Order, outermost first: body cap → request log → panic recovery → security headers → Host
+check → declared body size check → routes. The body cap must get net/http's own writer (see
+`CapBody`). Recovery sits inside the request log so recovered panics are logged as 500s.
 Security headers sit outside the Host check so rejections carry them. Changing the order
-means updating `Server.Handler`'s doc comment and the tests that pin it.
+means updating `Server.middleware`'s doc comment and the tests that pin it.
 
 ## Logging
 

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -23,7 +24,8 @@ const randomLen = 26
 
 var (
 	prefixPattern = regexp.MustCompile(`^[a-z]{2,4}$`)
-	randomPattern = regexp.MustCompile(`^[a-z2-7]{26}$`)
+	// Lowercased standard base32 alphabet, exactly randomLen characters.
+	randomPattern = regexp.MustCompile(`^[a-z2-7]{` + strconv.Itoa(randomLen) + `}$`)
 )
 
 // ErrInvalid is returned by Parse for any malformed ID or wrong prefix.
@@ -55,7 +57,7 @@ func New(p Prefix) string {
 // Any problem returns ErrInvalid, without echoing s, since IDs may come from untrusted input.
 func Parse(p Prefix, s string) (string, error) {
 	random, ok := strings.CutPrefix(s, p.value+"_")
-	if !ok || len(random) != randomLen || !randomPattern.MatchString(random) {
+	if !ok || !randomPattern.MatchString(random) {
 		return "", ErrInvalid
 	}
 	return s, nil

@@ -17,9 +17,23 @@ for changing it.
 
 ## Connection settings
 
-Set SQLite options in `dsn()` in `store.go`, never with a one-off `PRAGMA` statement:
-`database/sql` pools connections, and a `PRAGMA` only configures the connection that ran it.
-Add a per-connection assertion for any new setting to `TestOpenAppliesPragmasToEveryConnection`.
+Set SQLite options in `commonPragmas()`, `writeDSN()` or `readDSN()` in `store.go`, never with
+a one-off `PRAGMA` statement: `database/sql` pools connections, and a `PRAGMA` only configures
+the connection that ran it. Add a per-connection assertion for any new setting to
+`TestOpenAppliesPragmasToEveryConnection`.
+
+## Read and write pools
+
+- Anything that writes, and any read that must see the result of a write in progress, uses
+  `s.write`. Everything else reads through `s.read`.
+- The write pool has **one connection**. While a transaction is open on it, any other
+  `s.write` call in the same goroutine waits for that connection forever. Inside a
+  transaction, run every statement on the `*sql.Tx`, never on `s.write`.
+- The read pool sees every write committed before its query (or transaction) began, not
+  writes still inside an open transaction. Under WAL, a read transaction keeps seeing the data
+  as it was when it started.
+- Writes through `s.read` fail with `SQLITE_READONLY` (`query_only`). That's deliberate; use
+  `s.write`.
 
 ## Queries (from chunk 3)
 

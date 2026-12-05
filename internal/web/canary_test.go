@@ -65,6 +65,12 @@ func TestLogsNeverContainRequestData(t *testing.T) {
 			srv.render(httptest.NewRecorder(), broken, page{Title: logCanary})
 			NewHTTPServer("127.0.0.1:0", handler, srv.logger).ErrorLog.Printf(
 				"http: panic serving 203.0.113.5:4000: %s", logCanary)
+			panicking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				panic(logCanary + r.URL.String())
+			})
+			req := httptest.NewRequest("GET", b+"/?q="+logCanary, nil)
+			addCanaryHeaders(req)
+			Recover(srv.logger, panicking).ServeHTTP(httptest.NewRecorder(), req)
 			if err := db.Close(); err != nil {
 				t.Fatalf("close: %v", err)
 			}

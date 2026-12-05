@@ -48,7 +48,7 @@ func (s *Store) Migrate(ctx context.Context, migrations fs.FS) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, createMigrationsTable); err != nil {
+	if _, err := s.write.ExecContext(ctx, createMigrationsTable); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
@@ -138,7 +138,7 @@ func checksum(sql string) string {
 
 // appliedVersions maps each applied version to the checksum recorded when it ran.
 func (s *Store) appliedVersions(ctx context.Context) (map[int]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT version, checksum FROM schema_migrations")
+	rows, err := s.write.QueryContext(ctx, "SELECT version, checksum FROM schema_migrations")
 	if err != nil {
 		return nil, fmt.Errorf("read schema_migrations: %w", err)
 	}
@@ -162,7 +162,7 @@ func (s *Store) appliedVersions(ctx context.Context) (map[int]string, error) {
 }
 
 func (s *Store) apply(ctx context.Context, m migration) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.write.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("migration %s: begin: %w", m.fileName, err)
 	}

@@ -74,12 +74,18 @@ need the maintainer's approval.
 ## Commands
 
 ```sh
-make check   # gofmt, go vet, go test -race: run before every commit; CI runs the same
-make fmt     # gofmt -w .
-make build   # ./dradis
+make check        # gofmt, go vet, staticcheck, go.mod tidiness, go test -race: before every
+                  # commit; CI runs the same
+make vuln         # govulncheck (needs the network); CI runs it
+make build-nocgo  # proves the binary builds without a C compiler; CI runs it
+make fmt          # gofmt -w .
+make build        # ./dradis
 ```
 
-`-race` needs a C compiler (Xcode Command Line Tools on macOS).
+`-race` needs a C compiler (Xcode Command Line Tools on macOS). Dev tools (`staticcheck`,
+`govulncheck`) are pinned in `tools/go.mod`, a separate module, so their dependencies never
+change DRADIS's own; `make` runs them with `go tool -modfile=tools/go.mod`. Update them with
+`cd tools && go get -tool <module>@latest && go mod tidy`.
 
 ## Git
 

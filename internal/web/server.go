@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hotwaffles-lol/dradis/assets"
 	"github.com/hotwaffles-lol/dradis/internal/config"
 	"github.com/hotwaffles-lol/dradis/internal/logging"
-	assets "github.com/hotwaffles-lol/dradis/web"
 )
 
 // healthTimeout bounds the database ping in /healthz, so a wedged database fails the check
@@ -50,13 +50,7 @@ func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, erro
 	return &Server{cfg: cfg, db: db, logger: logger, home: home}, nil
 }
 
-// Handler returns the complete handler, middleware included. Order, outermost first:
-//
-//   - request log: sees every response, including rejections below it.
-//   - security headers: set before anything can respond, so 421s get them too.
-//   - Host check.
-//   - request body limit.
-//   - routes.
+// Handler returns the complete handler: the routes wrapped in the middleware.
 //
 // Routes are registered with the base path in each pattern rather than behind
 // http.StripPrefix, which would hide the matched pattern from the request log. Anything
@@ -66,12 +60,28 @@ func (s *Server) Handler() http.Handler {
 	for _, rt := range s.routes() {
 		mux.Handle(rt.pattern, rt.handler)
 	}
+	return s.middleware(mux)
+}
 
-	var h http.Handler = mux
-	h = LimitBody(h)
+// middleware wraps routes in every middleware. Order, outermost first:
+//
+//   - body cap: must receive net/http's own ResponseWriter (see CapBody).
+//   - request log: sees every response, including rejections and recovered panics below it.
+//   - panic recovery: turns a panic into a 500 the request log can record.
+//   - security headers: set before anything can respond, so 421s get them too.
+//   - Host check.
+//   - declared body size check (RejectLargeBody).
+//   - routes.
+//
+// routes must be the http.ServeMux itself, so the request log sees the matched pattern.
+func (s *Server) middleware(routes http.Handler) http.Handler {
+	h := routes
+	h = RejectLargeBody(h)
 	h = HostCheck(s.cfg.BaseURL, h)
 	h = SecurityHeaders(h)
-	return logging.Requests(s.logger, h)
+	h = Recover(s.logger, h)
+	h = logging.Requests(s.logger, h)
+	return CapBody(h)
 }
 
 type route struct {
@@ -109,7 +119,10 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Write([]byte("ok\n"))
+	if _, err := w.Write([]byte("ok\n")); err != nil {
+		// The client went away mid-response; nothing more to send.
+		s.logger.Debug("write health check", "error", err)
+	}
 }
 
 // render executes tmpl's "layout" into a buffer first, so a failure part-way through sends a
@@ -156,12 +169,10 @@ func (f filesOnly) Open(name string) (fs.File, error) {
 	}
 	info, err := file.Stat()
 	if err != nil {
-		file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	if info.IsDir() {
-		file.Close()
-		return nil, fs.ErrNotExist
+		return nil, errors.Join(fs.ErrNotExist, file.Close())
 	}
 	return file, nil
 }

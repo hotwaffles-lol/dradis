@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"html/template"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -282,4 +283,69 @@ func TestOversizeBodyRejected(t *testing.T) {
 			t.Errorf("status = %d, want 413", rec.Code)
 		}
 	})
+}
+
+// A panicking route goes through the full middleware stack: the client gets a clean 500 with
+// the security headers and none of the headers the handler set, and the request log records
+// the 500 against the route.
+func TestPanicGivesLoggedServerError(t *testing.T) {
+	ts := newTestServer(t, "")
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boom", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "half", Value: "built"})
+		panic("boom")
+	})
+	rec := httptest.NewRecorder()
+	ts.middleware(mux).ServeHTTP(rec, httptest.NewRequest("GET", "/boom", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
+	}
+	if rec.Header().Get("Content-Security-Policy") == "" {
+		t.Error("CSP missing on recovered 500")
+	}
+	if got := rec.Header().Get("Set-Cookie"); got != "" {
+		t.Errorf("Set-Cookie from the panicking handler was sent: %q", got)
+	}
+	logs := ts.logs.String()
+	for _, want := range []string{
+		`"msg":"handler panicked","route":"GET /boom"`,
+		`"msg":"request","method":"GET","route":"GET /boom","status":500`,
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("logs missing %s:\n%s", want, logs)
+		}
+	}
+}
+
+// Once a chunked body passes the cap, net/http must be told to close the connection, or it
+// tries to drain the rest of the oversized body to reuse it. That only works if the body
+// reader is given net/http's own ResponseWriter, so it has to sit outside every middleware
+// that wraps the writer. A real server is needed: httptest.ResponseRecorder has no
+// connection.
+func TestOversizeChunkedBodyClosesConnection(t *testing.T) {
+	ts := newTestServer(t, "")
+	mux := http.NewServeMux()
+	mux.Handle("POST /upload", readAll)
+	server := httptest.NewServer(ts.middleware(mux))
+	defer server.Close()
+
+	// io.MultiReader hides the length, so the client sends the body chunked.
+	body := io.MultiReader(bytes.NewReader(make([]byte, maxBodyBytes+1)))
+	req, err := http.NewRequest("POST", server.URL+"/upload", body)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Host = "example.com"
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413", resp.StatusCode)
+	}
+	if !resp.Close {
+		t.Error("response doesn't close the connection (no Connection: close)")
+	}
 }

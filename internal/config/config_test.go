@@ -220,3 +220,45 @@ func TestLoadBaseURLSubPath(t *testing.T) {
 		})
 	}
 }
+
+// When DRADIS listens on loopback and the base URL is plain http on loopback, browsers reach it
+// directly, so the ports must match; otherwise every request fails the Host check with 421.
+func TestWarningsForPortMismatch(t *testing.T) {
+	tests := []struct {
+		listen, baseURL string
+		wantWarning     bool
+	}{
+		{"127.0.0.1:8080", "http://127.0.0.1:8080", false},
+		{"127.0.0.1:9090", "http://127.0.0.1:9090", false},
+		{"127.0.0.1:9090", "http://localhost:9090", false},
+		{"[::1]:9090", "http://[::1]:9090/dradis", false},
+		{"127.0.0.1:80", "http://127.0.0.1", false},
+		// https means a proxy in front (DRADIS has no TLS): any port is fine.
+		{"127.0.0.1:443", "https://localhost", false},
+		{"127.0.0.1:80", "https://localhost", false},
+		// Listening on all interfaces may be Docker mapping another host port: no warning.
+		{"0.0.0.0:8080", "http://localhost:3000", false},
+		{":8080", "http://localhost:3000", false},
+		{"127.0.0.1:9090", "http://127.0.0.1:8080", true},
+		{"127.0.0.1:9090", "http://localhost:8080", true},
+		{"127.0.0.1:9090", "http://127.0.0.1", true},
+		// A non-loopback base URL may be a proxy in front, on any port: no warning.
+		{"127.0.0.1:9090", "https://dradis.example", false},
+		{"127.0.0.1:9090", "https://dradis.example:8443", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.listen+" "+tt.baseURL, func(t *testing.T) {
+			cfg, err := Load(env(map[string]string{envListen: tt.listen, envBaseURL: tt.baseURL}))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			warned := slices.ContainsFunc(cfg.Warnings(), func(w string) bool {
+				return strings.Contains(w, envListen)
+			})
+			if warned != tt.wantWarning {
+				t.Errorf("port warning = %v, want %v (warnings: %v)",
+					warned, tt.wantWarning, cfg.Warnings())
+			}
+		})
+	}
+}

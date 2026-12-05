@@ -11,7 +11,7 @@ func file(sql string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(sql)
 
 func appliedVersions(t *testing.T, s *Store) []int {
 	t.Helper()
-	rows, err := s.db.Query("SELECT version FROM schema_migrations ORDER BY version")
+	rows, err := s.write.Query("SELECT version FROM schema_migrations ORDER BY version")
 	if err != nil {
 		t.Fatalf("query schema_migrations: %v", err)
 	}
@@ -33,7 +33,7 @@ func appliedVersions(t *testing.T, s *Store) []int {
 func tableExists(t *testing.T, s *Store, name string) bool {
 	t.Helper()
 	var count int
-	err := s.db.QueryRow(
+	err := s.write.QueryRow(
 		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", name,
 	).Scan(&count)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestMigrateAppliesMultiStatementFile(t *testing.T) {
 		t.Fatal("not every statement in the file was applied")
 	}
 	var count int
-	if err := s.db.QueryRow("SELECT count(*) FROM a").Scan(&count); err != nil || count != 1 {
+	if err := s.write.QueryRow("SELECT count(*) FROM a").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("row count = %d, err = %v; want 1 row", count, err)
 	}
 }
@@ -217,7 +217,7 @@ func TestMigrateRecordsChecksum(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 	var got string
-	row := s.db.QueryRow("SELECT checksum FROM schema_migrations WHERE version = 1")
+	row := s.write.QueryRow("SELECT checksum FROM schema_migrations WHERE version = 1")
 	if err := row.Scan(&got); err != nil {
 		t.Fatalf("read checksum: %v", err)
 	}

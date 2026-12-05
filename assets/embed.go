@@ -1,4 +1,4 @@
-// Package web embeds DRADIS's HTML templates and static assets into the binary, so a
+// Package assets embeds DRADIS's HTML templates and static assets into the binary, so a
 // deployment is one file and nothing is loaded from anywhere else (hard rule 1).
 //
 // Templates are rendered by internal/web, which provides these template functions:
@@ -10,7 +10,7 @@
 // with "/", for the same reason. internal/policy enforces both.
 //
 // Templates must never output HTML taken from data; see docs/design.md, "Hard rules".
-package web
+package assets
 
 import (
 	"embed"
