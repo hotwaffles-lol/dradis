@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,7 +53,7 @@ func TestHostCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.baseURL+" "+tt.host, func(t *testing.T) {
 			handler := HostCheck(mustURL(t, tt.baseURL), okHandler)
-			req := httptest.NewRequest("GET", "/", nil)
+			req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
 			req.Host = tt.host
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
@@ -66,7 +67,8 @@ func TestHostCheck(t *testing.T) {
 
 func TestSecurityHeaders(t *testing.T) {
 	rec := httptest.NewRecorder()
-	SecurityHeaders(okHandler).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	SecurityHeaders(okHandler).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(),
+		"GET", "/", nil))
 
 	want := map[string]string{
 		"Content-Security-Policy": "default-src 'self'; base-uri 'none'; " +
@@ -90,13 +92,14 @@ func TestSecurityHeadersOnErrors(t *testing.T) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	})
 	rec := httptest.NewRecorder()
-	SecurityHeaders(failing).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	SecurityHeaders(failing).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(),
+		"GET", "/", nil))
 	if rec.Header().Get("Content-Security-Policy") == "" {
 		t.Error("CSP missing on a 500 response")
 	}
 
 	rec = httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
 	req.Host = "evil.example"
 	handler := SecurityHeaders(HostCheck(mustURL(t, "https://dradis.example"), okHandler))
 	handler.ServeHTTP(rec, req)
@@ -113,9 +116,9 @@ func TestRecoverAbortHandlerPassesThrough(t *testing.T) {
 	})
 	got := recoverPanic(func() {
 		Recover(logging.New(&logs), aborting).ServeHTTP(
-			httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+			httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "GET", "/", nil))
 	})
-	if got != http.ErrAbortHandler {
+	if !isAbort(got) {
 		t.Errorf("panic = %v, want http.ErrAbortHandler", got)
 	}
 	if logs.Len() != 0 {
@@ -127,14 +130,17 @@ func TestRecoverAbortHandlerPassesThrough(t *testing.T) {
 func TestRecoverAfterResponseStarted(t *testing.T) {
 	var logs bytes.Buffer
 	partial := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("partial output"))
+		if _, err := w.Write([]byte("partial output")); err != nil {
+			t.Errorf("write: %v", err)
+		}
 		panic("boom")
 	})
 	rec := httptest.NewRecorder()
 	got := recoverPanic(func() {
-		Recover(logging.New(&logs), partial).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+		Recover(logging.New(&logs), partial).ServeHTTP(rec, req)
 	})
-	if got != http.ErrAbortHandler {
+	if !isAbort(got) {
 		t.Errorf("panic = %v, want http.ErrAbortHandler", got)
 	}
 	if strings.Contains(rec.Body.String(), "Internal server error") {
@@ -157,9 +163,10 @@ func TestRecoverAfterFlush(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	got := recoverPanic(func() {
-		Recover(logging.New(&logs), flushed).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+		Recover(logging.New(&logs), flushed).ServeHTTP(rec, req)
 	})
-	if got != http.ErrAbortHandler {
+	if !isAbort(got) {
 		t.Errorf("panic = %v, want http.ErrAbortHandler", got)
 	}
 	if strings.Contains(rec.Body.String(), "Internal server error") {
@@ -173,7 +180,8 @@ func TestRecoverLogsFramesWithoutArguments(t *testing.T) {
 	var logs bytes.Buffer
 	Recover(logging.New(&logs), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		panicWithNumbers([2]int{0x5eca1, 0x5eca2})
-	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(),
+		"GET", "/", nil))
 	if !strings.Contains(logs.String(), "panicWithNumbers") {
 		t.Errorf("stack doesn't name the panicking function: %s", logs.String())
 	}
@@ -187,6 +195,12 @@ func TestRecoverLogsFramesWithoutArguments(t *testing.T) {
 //
 //go:noinline
 func panicWithNumbers(n [2]int) { panic(n[0]) }
+
+// isAbort reports whether a recovered panic value is http.ErrAbortHandler.
+func isAbort(v any) bool {
+	err, ok := v.(error)
+	return ok && errors.Is(err, http.ErrAbortHandler)
+}
 
 // recoverPanic runs f and returns what it panicked with, or nil.
 func recoverPanic(f func()) (v any) {

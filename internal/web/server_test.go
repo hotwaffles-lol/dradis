@@ -20,6 +20,7 @@ var basePaths = []string{"", "/dradis"}
 
 type testServer struct {
 	*Server
+	t        *testing.T
 	db       *store.Store
 	logs     *bytes.Buffer
 	basePath string
@@ -37,7 +38,7 @@ func newTestServer(t *testing.T, basePath string) *testServer {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
-	db, err := store.Open(filepath.Join(t.TempDir(), "data"))
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "data"))
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -49,14 +50,15 @@ func newTestServer(t *testing.T, basePath string) *testServer {
 		t.Fatalf("NewServer: %v", err)
 	}
 	return &testServer{
-		Server: srv, db: db, logs: &logs, basePath: basePath, handler: srv.Handler(),
+		Server: srv, t: t, db: db, logs: &logs, basePath: basePath, handler: srv.Handler(),
 	}
 }
 
 // get requests basePath+path; httptest's default Host (example.com) matches the base URL.
 func (ts *testServer) get(path string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	ts.handler.ServeHTTP(rec, httptest.NewRequest("GET", ts.basePath+path, nil))
+	ts.handler.ServeHTTP(rec, httptest.NewRequestWithContext(ts.t.Context(), "GET",
+		ts.basePath+path, nil))
 	return rec
 }
 
@@ -103,7 +105,7 @@ func TestHomePageLogsRoutePattern(t *testing.T) {
 
 func TestWrongHostRejectedWithHeaders(t *testing.T) {
 	forEachBasePath(t, func(t *testing.T, ts *testServer) {
-		req := httptest.NewRequest("GET", ts.basePath+"/", nil)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", ts.basePath+"/", nil)
 		req.Host = "evil.example"
 		rec := httptest.NewRecorder()
 		ts.handler.ServeHTTP(rec, req)
@@ -238,7 +240,7 @@ func TestBasePathRouting(t *testing.T) {
 	ts := newTestServer(t, "/dradis")
 
 	rec := httptest.NewRecorder()
-	ts.handler.ServeHTTP(rec, httptest.NewRequest("GET", "/dradis", nil))
+	ts.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/dradis", nil))
 	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/dradis/" {
 		t.Errorf("/dradis: status %d, Location %q; want 301 to /dradis/",
 			rec.Code, rec.Header().Get("Location"))
@@ -246,7 +248,7 @@ func TestBasePathRouting(t *testing.T) {
 
 	for _, path := range []string{"/", "/static/app.css", "/healthz", "/dradisx/", "/other/"} {
 		rec := httptest.NewRecorder()
-		ts.handler.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		ts.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s outside the base path: status = %d, want 404", path, rec.Code)
 		}
@@ -264,7 +266,8 @@ func TestUnknownPathIs404(t *testing.T) {
 func TestHomeRejectsPost(t *testing.T) {
 	forEachBasePath(t, func(t *testing.T, ts *testServer) {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", ts.basePath+"/", strings.NewReader("x"))
+		req := httptest.NewRequestWithContext(t.Context(),
+			"POST", ts.basePath+"/", strings.NewReader("x"))
 		ts.handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("status = %d, want 405", rec.Code)
@@ -275,7 +278,8 @@ func TestHomeRejectsPost(t *testing.T) {
 // The body limit is wired into the handler, ahead of routing.
 func TestOversizeBodyRejected(t *testing.T) {
 	forEachBasePath(t, func(t *testing.T, ts *testServer) {
-		req := httptest.NewRequest("POST", ts.basePath+"/", strings.NewReader("x"))
+		req := httptest.NewRequestWithContext(t.Context(),
+			"POST", ts.basePath+"/", strings.NewReader("x"))
 		req.ContentLength = maxBodyBytes + 1
 		rec := httptest.NewRecorder()
 		ts.handler.ServeHTTP(rec, req)
@@ -296,7 +300,8 @@ func TestPanicGivesLoggedServerError(t *testing.T) {
 		panic("boom")
 	})
 	rec := httptest.NewRecorder()
-	ts.middleware(mux).ServeHTTP(rec, httptest.NewRequest("GET", "/boom", nil))
+	ts.middleware(mux).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(),
+		"GET", "/boom", nil))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
@@ -332,7 +337,7 @@ func TestOversizeChunkedBodyClosesConnection(t *testing.T) {
 
 	// io.MultiReader hides the length, so the client sends the body chunked.
 	body := io.MultiReader(bytes.NewReader(make([]byte, maxBodyBytes+1)))
-	req, err := http.NewRequest("POST", server.URL+"/upload", body)
+	req, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/upload", body)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}

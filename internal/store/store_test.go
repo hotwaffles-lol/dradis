@@ -17,7 +17,7 @@ import (
 func openTemp(t *testing.T) (*Store, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
-	s, err := Open(dir)
+	s, err := Open(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -115,10 +115,10 @@ func TestBeginTakesWriteLockImmediately(t *testing.T) {
 
 func TestReadPoolCannotWrite(t *testing.T) {
 	s, _ := openTemp(t)
-	if _, err := s.write.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+	if _, err := s.write.ExecContext(t.Context(), "CREATE TABLE t (x INTEGER)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-	_, err := s.read.Exec("INSERT INTO t (x) VALUES (1)")
+	_, err := s.read.ExecContext(t.Context(), "INSERT INTO t (x) VALUES (1)")
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff != sqlite3.SQLITE_READONLY {
 		t.Fatalf("insert through read pool err = %v, want SQLITE_READONLY", err)
@@ -129,10 +129,10 @@ func TestReadPoolCannotWrite(t *testing.T) {
 // the data as it was when the read began.
 func TestReadTransactionDoesNotBlockWrite(t *testing.T) {
 	s, _ := openTemp(t)
-	if _, err := s.write.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+	if _, err := s.write.ExecContext(t.Context(), "CREATE TABLE t (x INTEGER)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-	readTx, err := s.read.Begin()
+	readTx, err := s.read.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("begin read: %v", err)
 	}
@@ -140,7 +140,8 @@ func TestReadTransactionDoesNotBlockWrite(t *testing.T) {
 	countRows := func() int {
 		t.Helper()
 		var n int
-		if err := readTx.QueryRow("SELECT count(*) FROM t").Scan(&n); err != nil {
+		if err := readTx.QueryRowContext(t.Context(),
+			"SELECT count(*) FROM t").Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		return n
@@ -187,7 +188,7 @@ func TestOpenRejectsCorruptDatabase(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, dbFileName), garbage, filePerm); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if s, err := Open(dir); err == nil {
+	if s, err := Open(t.Context(), dir); err == nil {
 		s.Close()
 		t.Fatal("Open succeeded on a corrupt file, want error")
 	}
@@ -197,7 +198,7 @@ func TestOpenCreatesPrivateFiles(t *testing.T) {
 	s, dir := openTemp(t)
 
 	// Force a write so SQLite creates the WAL file too.
-	if _, err := s.write.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+	if _, err := s.write.ExecContext(t.Context(), "CREATE TABLE t (x INTEGER)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
 
@@ -208,23 +209,23 @@ func TestOpenCreatesPrivateFiles(t *testing.T) {
 
 func TestOpenReopensExistingDatabase(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
-	first, err := Open(dir)
+	first, err := Open(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("first Open: %v", err)
 	}
-	if _, err := first.write.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+	if _, err := first.write.ExecContext(t.Context(), "CREATE TABLE t (x INTEGER)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
 	if err := first.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
-	second, err := Open(dir)
+	second, err := Open(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("second Open: %v", err)
 	}
 	defer second.Close()
-	if _, err := second.write.Exec("INSERT INTO t (x) VALUES (1)"); err != nil {
+	if _, err := second.write.ExecContext(t.Context(), "INSERT INTO t (x) VALUES (1)"); err != nil {
 		t.Fatalf("table missing after reopen: %v", err)
 	}
 }
@@ -234,7 +235,7 @@ func TestOpenRejectsDataDirThatIsAFile(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := Open(path); err == nil {
+	if _, err := Open(t.Context(), path); err == nil {
 		t.Fatal("Open succeeded on a file path, want error")
 	}
 }
@@ -253,12 +254,12 @@ func assertPerm(t *testing.T, path string, want os.FileMode) {
 // The path goes into a file: URI, so characters with meaning in URIs must be escaped.
 func TestOpenPathWithSpecialCharacters(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "my data %20 ?x=1 #frag")
-	s, err := Open(dir)
+	s, err := Open(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	defer s.Close()
-	if _, err := s.write.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+	if _, err := s.write.ExecContext(t.Context(), "CREATE TABLE t (x INTEGER)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
 	// Open creates the file itself, so its existence proves nothing: ask SQLite which file
@@ -270,7 +271,7 @@ func TestOpenPathWithSpecialCharacters(t *testing.T) {
 	for name, pool := range map[string]*sql.DB{"write": s.write, "read": s.read} {
 		var seq int
 		var schema, file string
-		err := pool.QueryRow("PRAGMA database_list").Scan(&seq, &schema, &file)
+		err := pool.QueryRowContext(t.Context(), "PRAGMA database_list").Scan(&seq, &schema, &file)
 		if err != nil {
 			t.Fatalf("%s pool database_list: %v", name, err)
 		}

@@ -83,6 +83,10 @@ func Recover(logger *slog.Logger, next http.Handler) http.Handler {
 			if v == nil {
 				return
 			}
+			// errorlint wants errors.Is, but net/http recognises the abort sentinel only by ==.
+			// errors.Is would also match a wrapped sentinel, which we'd re-panic silently while
+			// net/http logged it as a real crash. Matching with == keeps the two in step.
+			//nolint:errorlint // must match net/http's own == check, see above
 			if v == http.ErrAbortHandler {
 				panic(v)
 			}

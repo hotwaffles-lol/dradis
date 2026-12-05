@@ -96,7 +96,7 @@ func TestRequestsLogsPatternNotPath(t *testing.T) {
 	})
 	handler := Requests(New(&buf), mux)
 
-	req := httptest.NewRequest("GET", "/items/"+canary+"?q="+canary, nil)
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/items/"+canary+"?q="+canary, nil)
 	req.Header.Set("Cookie", "session="+canary)
 	req.Header.Set("Authorization", "Bearer "+canary)
 	req.Header.Set("User-Agent", canary)
@@ -127,7 +127,8 @@ func TestRequestsLogsPatternNotPath(t *testing.T) {
 func TestRequestsUnmatchedRoute(t *testing.T) {
 	var buf bytes.Buffer
 	handler := Requests(New(&buf), http.NewServeMux())
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/"+canary, nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(),
+		"GET", "/"+canary, nil))
 
 	if strings.Contains(buf.String(), canary) {
 		t.Fatalf("request log leaked the path: %s", buf.String())
@@ -142,7 +143,8 @@ func TestRequestsUnmatchedRoute(t *testing.T) {
 func TestRequestsNonstandardMethod(t *testing.T) {
 	var buf bytes.Buffer
 	handler := Requests(New(&buf), http.NewServeMux())
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(canary, "/", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(),
+		canary, "/", nil))
 
 	if strings.Contains(buf.String(), canary) {
 		t.Fatalf("request log leaked the method: %s", buf.String())
@@ -155,9 +157,12 @@ func TestRequestsNonstandardMethod(t *testing.T) {
 func TestRequestsDefaultStatusIs200(t *testing.T) {
 	var buf bytes.Buffer
 	handler := Requests(New(&buf), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
+		if _, err := w.Write([]byte("ok")); err != nil {
+			t.Errorf("write: %v", err)
+		}
 	}))
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(),
+		"GET", "/", nil))
 	if got := decodeLines(t, &buf)[0]["status"]; got != float64(200) {
 		t.Errorf("status = %v, want 200", got)
 	}
@@ -168,7 +173,8 @@ func TestRequestsServerErrorLogsAtErrorLevel(t *testing.T) {
 	handler := Requests(New(&buf), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(),
+		"GET", "/", nil))
 	if got := decodeLines(t, &buf)[0]["level"]; got != "ERROR" {
 		t.Errorf("level = %v, want ERROR", got)
 	}

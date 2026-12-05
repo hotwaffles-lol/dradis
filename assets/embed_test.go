@@ -12,9 +12,9 @@ func TestEmbeddedFiles(t *testing.T) {
 		fsys fs.FS
 		name string
 	}{
-		{Templates, "layout.html"},
-		{Templates, "home.html"},
-		{Static, "app.css"},
+		{Templates(), "layout.html"},
+		{Templates(), "home.html"},
+		{Static(), "app.css"},
 	} {
 		data, err := fs.ReadFile(tt.fsys, tt.name)
 		if err != nil {
@@ -30,7 +30,7 @@ func TestEmbeddedFiles(t *testing.T) {
 // Catches syntax errors and calls to functions the server doesn't provide.
 func TestTemplatesParse(t *testing.T) {
 	funcs := template.FuncMap{"path": func(p string) string { return p }}
-	if _, err := template.New("").Funcs(funcs).ParseFS(Templates, "*.html"); err != nil {
+	if _, err := template.New("").Funcs(funcs).ParseFS(Templates(), "*.html"); err != nil {
 		t.Fatalf("parse templates: %v", err)
 	}
 }
@@ -40,12 +40,12 @@ func TestTemplatesParse(t *testing.T) {
 var absoluteLink = regexp.MustCompile(`(?i)\b(href|src|action|formaction|poster)\s*=\s*["']?/`)
 
 func TestTemplatesHaveNoAbsoluteLinks(t *testing.T) {
-	names, err := fs.Glob(Templates, "*.html")
+	names, err := fs.Glob(Templates(), "*.html")
 	if err != nil || len(names) == 0 {
 		t.Fatalf("glob templates: %v, %d files", err, len(names))
 	}
 	for _, name := range names {
-		data, err := fs.ReadFile(Templates, name)
+		data, err := fs.ReadFile(Templates(), name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}

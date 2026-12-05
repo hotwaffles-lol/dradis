@@ -44,8 +44,9 @@ type Store struct {
 }
 
 // Open creates dataDir (mode 0700) and the database file (mode 0600) if they don't exist, then
-// opens the database. An existing dataDir keeps its current permissions.
-func Open(dataDir string) (*Store, error) {
+// opens the database. An existing dataDir keeps its current permissions. ctx bounds the
+// initial connection check.
+func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err := os.MkdirAll(dataDir, dirPerm); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
 	}
@@ -60,6 +61,10 @@ func Open(dataDir string) (*Store, error) {
 	path := filepath.Join(dataDir, dbFileName)
 	// Create the file ourselves so it gets 0600; SQLite would create it with the process
 	// umask (usually 0644). SQLite gives the -wal and -shm files the same mode as this file.
+	// gosec flags opening a file from a variable path (G304, file inclusion). The path is
+	// DRADIS_DATA_DIR, set by the operator, plus a constant file name; no request data can
+	// reach it, so the warning doesn't apply.
+	//nolint:gosec // operator-configured path, not request data, see above
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, filePerm)
 	if err != nil {
 		return nil, fmt.Errorf("create database file: %w", err)
@@ -70,11 +75,11 @@ func Open(dataDir string) (*Store, error) {
 
 	// The writer opens first: it switches the file to WAL mode (which then persists in the
 	// file), and the read-only connections can't.
-	write, err := openPool(writeDSN(path), 1)
+	write, err := openPool(ctx, writeDSN(path), 1)
 	if err != nil {
 		return nil, fmt.Errorf("open database for writing: %w", err)
 	}
-	read, err := openPool(readDSN(path), maxReadConns)
+	read, err := openPool(ctx, readDSN(path), maxReadConns)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open database for reading: %w", err), write.Close())
 	}
@@ -82,7 +87,7 @@ func Open(dataDir string) (*Store, error) {
 }
 
 // openPool opens a pool of at most maxConns connections, all kept open when idle.
-func openPool(dsn string, maxConns int) (*sql.DB, error) {
+func openPool(ctx context.Context, dsn string, maxConns int) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -90,7 +95,7 @@ func openPool(dsn string, maxConns int) (*sql.DB, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(maxConns)
 	// sql.Open is lazy; ping so a bad path or DSN fails here rather than on first query.
-	if err := db.Ping(); err != nil {
+	if err := db.PingContext(ctx); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil

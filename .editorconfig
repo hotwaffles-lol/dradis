@@ -8,6 +8,8 @@ trim_trailing_whitespace = true
 
 [*.go]
 indent_style = tab
+# Line length is measured with this width (golangci-lint's lll in .golangci.yml).
+tab_width = 4
 
 [*.{html,css,js,json,yml,yaml}]
 indent_style = space

@@ -80,7 +80,7 @@ internal/api/          /api/v1
 internal/fetch/        hardened outbound HTTP client (fallback fetching)
 internal/images/       image validation, re-encoding, SVG rasterising
 assets/                embedded templates/ and static/ (sw.js, app.js, CSS, widget JS)
-tools/                 separate Go module pinning dev tools (staticcheck, govulncheck)
+tools/                 one Go module per dev tool (golangci-lint, govulncheck, actionlint)
 ```
 
 `assets/` sits at the repo root because `//go:embed` cannot reach parent directories. It isn't
@@ -99,11 +99,13 @@ Standard library first (`net/http` routing, `html/template`, `embed`, `log/slog`
 `oksvg`/`rasterx` were approved earlier and then dropped: they appear unmaintained, and Go
 cannot interrupt a runaway conversion in-process, whereas wazero can cancel execution.
 
-Dev tools, pinned in their own module (`tools/go.mod`) so they never enter DRADIS's module
-graph or binary:
+Dev tools, each pinned in its own module (`tools/<name>/go.mod`) so they never enter
+DRADIS's module graph or binary, or each other's:
 
-- `honnef.co/go/tools/cmd/staticcheck`, the standard Go linter beyond `go vet`.
+- `github.com/golangci/golangci-lint/v2`, the linter runner (it includes `staticcheck`),
+  configured in `.golangci.yml` to enforce the rules in `AGENTS.md`, "Go conventions".
 - `golang.org/x/vuln/cmd/govulncheck`, the Go team's vulnerability scanner.
+- `github.com/rhysd/actionlint`, a checker for the GitHub Actions workflows.
 
 Any other dependency needs explicit approval.
 

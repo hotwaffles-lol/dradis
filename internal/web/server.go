@@ -43,7 +43,7 @@ type Server struct {
 func NewServer(cfg config.Config, db Pinger, logger *slog.Logger) (*Server, error) {
 	home, err := template.New("home").
 		Funcs(template.FuncMap{"path": pathFunc(cfg.BasePath)}).
-		ParseFS(assets.Templates, "layout.html", "home.html")
+		ParseFS(assets.Templates(), "layout.html", "home.html")
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func pathFunc(basePath string) func(string) (string, error) {
 
 // staticHandler serves the embedded static files, without directory listings.
 func staticHandler() http.Handler {
-	return http.FileServerFS(filesOnly{assets.Static})
+	return http.FileServerFS(filesOnly{assets.Static()})
 }
 
 // filesOnly hides directories, so the file server returns 404 instead of a listing.

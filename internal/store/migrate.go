@@ -142,7 +142,11 @@ func (s *Store) appliedVersions(ctx context.Context) (map[int]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read schema_migrations: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		// rows.Err below reports any failure while reading; once every row has been read,
+		// Close has nothing left to report.
+		_ = rows.Close()
+	}()
 
 	applied := map[int]string{}
 	for rows.Next() {
@@ -173,6 +177,10 @@ func (s *Store) apply(ctx context.Context, m migration) (err error) {
 		// ErrTxDone means Commit already ended the transaction (and failed); there's no
 		// second fault to report.
 		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			// errorlint wants %w for every error, but only the migration error is the cause
+			// callers should inspect with errors.Is/As. The rollback failure is extra detail
+			// for the log, so it's formatted as text (%v) and can't be mistaken for the cause.
+			//nolint:errorlint // rollback error is detail, not a cause, see above
 			err = fmt.Errorf("%w (rollback also failed: %v)", err, rbErr)
 		}
 	}()
