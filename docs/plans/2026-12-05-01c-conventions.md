@@ -1,0 +1,100 @@
+# Chunk 1c: Go conventions and enforcement
+
+A second hardening chunk before chunk 2, agreed with the maintainer on 2026-12-05.
+
+## Goal
+
+DRADIS has written rules for how Go code is structured and which language features to avoid,
+in `AGENTS.md`, and every rule a tool can check is enforced by `make check` and CI:
+`golangci-lint` (which replaces standalone `staticcheck`) with a curated config, and
+`actionlint` for the workflow file. Parsers that handle untrusted input have fuzz tests.
+
+## Non-goals
+
+- No behaviour changes. Code changes are limited to what the new linters flag; if fixing a
+  finding would change behaviour, stop and ask.
+- No `gofumpt`/`goimports`, pre-commit hooks or coverage gates (discussed and rejected:
+  marginal over `gofmt`, CI covers hooks, gates reward tests written for a number).
+- No fuzzing of code that doesn't exist yet (read-later capture is chunk 6).
+
+## Approach
+
+- **Rules live in a "Go conventions" section of `AGENTS.md`**, because agents load that file
+  every session and it is the home for project-wide working rules. Each rule that a linter
+  enforces names the linter, so a failing check points back to the reason. Sections:
+  structure (packages, files, dependency direction, interfaces), how we write Go (errors,
+  context, concurrency, tests, SQL, HTTP), and features to avoid. Generics: allowed only
+  for code that is genuinely identical across types, never speculatively.
+- **`golangci-lint` v2**, pinned in `tools/go.mod`, config in `.golangci.yml`. It runs
+  `staticcheck` itself, so the standalone tool is removed. Enabled beyond the defaults:
+  `errorlint`, `lll` (100), `depguard` (the approved modules in `docs/design.md`),
+  `forbidigo` (the banned identifiers below), `gosec`, `rowserrcheck`, `sqlclosecheck`,
+  `bodyclose`, `noctx`, `revive` (exported doc comments, naked returns, dot imports),
+  `misspell`, `gochecknoinits`, `gochecknoglobals` (with the existing compiled-regex and
+  sentinel-error globals allowed by pattern). Exceptions in code use `//nolint:<linter> //
+  reason`, and the config requires both the linter name and the reason.
+- **`forbidigo` bans:** `http.DefaultClient`, `http.DefaultServeMux`, `http.Handle`,
+  `http.HandleFunc`, `http.ListenAndServe`, `http.Get`/`Post`/`Head`, `log.Fatal*`,
+  `log.Print*` (outside `internal/web/limits.go`, which builds the server's error log),
+  `os.Exit` outside `cmd/`, `fmt.Print*`, `math/rand` imports (via `depguard`), `ioutil`,
+  `reflect` and `unsafe` (via `depguard`).
+- **`actionlint`**, pinned in `tools/go.mod`, runs in `make check` against
+  `.github/workflows/`.
+- **Fuzz tests** with Go's built-in fuzzing (standard library, no dependency). Seed corpora
+  run as ordinary tests in `make check`; `make fuzz` runs each target for `FUZZTIME`
+  (default 30 s) on demand. Targets and properties:
+  - `config.Load` base URL and listen address: never panics; an accepted base URL
+    re-parses to itself (normalisation is stable).
+  - `config.CanonicalHost`: idempotent.
+  - `ClientIPResolver.ClientIP` with arbitrary `X-Forwarded-For`: never panics; the result
+    is the peer or an address that appears in the header.
+  - `id.Parse`: never panics; anything accepted has the prefix and length; every `id.New`
+    output parses.
+
+## Tasks
+
+- [ ] 1. Write the "Go conventions" section — `AGENTS.md`  (standard)
+      Verify: every rule is either tagged with the linter that enforces it (task 2) or
+      marked "review" (checked by people); nothing contradicts `docs/design.md` or the
+      directory `AGENTS.md` files; lines ≤ 100.
+- [ ] 2. `golangci-lint` replaces `staticcheck`: `tools/go.mod`, `.golangci.yml`, `Makefile`
+      `lint`, fix findings — `tools/`, `.golangci.yml`, `Makefile`, `docs/design.md`
+      (approved dev tools), `README.md`, `AGENTS.md` (commands)  (standard)
+      Verify: `make check` passes; `staticcheck` is gone from `tools/go.mod`; one deliberate
+      violation per enabled custom rule (an unchecked error, `http.DefaultClient`, an
+      `init()`, a 101-character line, an unapproved import, `math/rand`) each fails `make
+      lint`, one at a time. If the linters report more than ~20 findings, stop and report
+      before fixing.
+- [ ] 3. `actionlint` in `make check` — `tools/go.mod`, `Makefile`  (simple)
+      Verify: passes on `ci.yml`; a misspelled key in a scratch copy of the workflow fails.
+- [ ] 4. Fuzz tests and `make fuzz` — `internal/config/`, `internal/web/clientip_test.go`,
+      `internal/id/id_test.go`, `Makefile`, `AGENTS.md`  (standard)
+      Verify: `make check` runs the seeds; `make fuzz FUZZTIME=10s` runs every target
+      without failures; for each target, a deliberate break (e.g. `CanonicalHost` not
+      lowercasing an IPv6 zone) is found by the fuzzer or a seed.
+
+## Risks
+
+- **Tool dependency conflicts in `tools/go.mod`.** `golangci-lint` and `govulncheck` both
+  depend on `golang.org/x/tools`; one version must suit both. Warning sign: a tool fails to
+  build or misbehaves. Fallback: one modfile per tool (`tools/golangci-lint/go.mod`).
+  `golangci-lint`'s docs prefer a binary install over `go tool`; the separate module is
+  what makes `go tool` safe here.
+- **Linter noise.** Some linters (`gosec`, `gochecknoglobals`) flag idiomatic code. Each
+  exclusion goes in `.golangci.yml` with a comment saying why, not as blanket disables.
+- **Rules that drift from code.** Mitigated by tagging each rule with its enforcing linter.
+
+## Decisions
+
+Agreed with the maintainer on 2026-12-05:
+
+- `golangci-lint` v2 replaces standalone `staticcheck`; `actionlint` added. Both approved as
+  dev tools.
+- Generics allowed when justified, never speculatively.
+- Separate chunk 1c on branch `chunk-1c-conventions`, merged before chunk 2.
+- Fuzz tests for the untrusted-input parsers now.
+- Run all four tasks straight through and report once (one commit per task still).
+
+## Open questions
+
+None.
