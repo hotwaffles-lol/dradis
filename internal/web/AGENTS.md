@@ -28,7 +28,10 @@ of `sw.js`.
 If a released worker or its cache goes bad, the recovery levers, mildest first:
 
 1. Bump `CACHE_VERSION` in `sw.js`; `activate` deletes the old cache.
-2. Send `Clear-Site-Data: "storage"` on a response, which removes the cache and the worker.
+2. Send `Clear-Site-Data: "storage"`, which should remove the cache and the worker. It must be
+   on a response the browser loads from the network: the home page is answered from the
+   cache, so a header there is never seen. Not yet tried in DRADIS; Safari's support is
+   checked in chunk 3.
 3. Last resort: ship a `sw.js` that deletes its caches and calls
    `self.registration.unregister()`.
 

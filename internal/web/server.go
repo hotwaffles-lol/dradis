@@ -162,7 +162,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 // stored copy and its owner checks and wipes reach all of it. (The worker's Cache Storage
 // ignores no-store.) no-cache would gain nothing: the page has no validators to revalidate.
 func (s *Server) pageCacheHeaders(h http.Header) {
-	h.Set("Cache-Control", "no-store")
+	h.Set("Cache-Control", cacheNever)
 	h.Set(headerCacheOwner, fixedCacheOwner)
 	h.Set(headerAssets, s.assetList)
 }

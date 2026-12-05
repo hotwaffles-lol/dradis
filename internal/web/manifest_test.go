@@ -27,8 +27,10 @@ func TestManifest(t *testing.T) {
 		if rec.Header().Get("ETag") == "" {
 			t.Error("no ETag")
 		}
-		if got := rec.Header().Get(headerCacheOwner); got != "" {
-			t.Errorf("manifest carries %s: %q", headerCacheOwner, got)
+		for _, h := range []string{headerCacheOwner, headerAssets} {
+			if got := rec.Header().Get(h); got != "" {
+				t.Errorf("manifest carries %s: %q", h, got)
+			}
 		}
 
 		var m webManifest

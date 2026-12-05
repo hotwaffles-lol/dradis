@@ -105,9 +105,21 @@ function loadWorker(routes = {}) {
     unregistered: false,
     claimed: false,
     caches: new Map(),
+    storageBroken: false,
   };
   const caches = {
+    // Like the real one: looks in the named cache only, and never creates it.
+    async match(request, options) {
+      if (worker.storageBroken) {
+        throw new DOMException('storage unavailable', 'UnknownError');
+      }
+      assert.ok(options?.cacheName, 'match must name the cache');
+      return worker.caches.get(options.cacheName)?.match(request, options);
+    },
     async open(name) {
+      if (worker.storageBroken) {
+        throw new DOMException('storage unavailable', 'UnknownError');
+      }
       if (!worker.caches.has(name)) {
         worker.caches.set(name, new StubCache(worker));
       }
@@ -145,7 +157,7 @@ function loadWorker(routes = {}) {
   };
   const console = { warn: (...args) => worker.warnings.push(args.join(' ')) };
   worker.context = vm.createContext({ self, console, caches, fetch, URL, Request, Response,
-    Headers, Promise, Set, TypeError });
+    Headers, Promise, Set, TypeError, DOMException });
   vm.runInContext(source, worker.context, { filename: 'sw.js' });
   return worker;
 }
@@ -401,6 +413,37 @@ for (const status of [500, 503, 421]) {
     assert.equal(worker.warnings.length, 1);
   });
 }
+
+test('a 404 with nothing saved shows the 404 and unregisters', async () => {
+  const worker = loadWorker({ [SCOPE]: () => response('not here', { status: 404 }) });
+  const { responded, failure } = await dispatch(worker, 'fetch', navigation());
+  assert.equal(failure, undefined);
+  assert.equal((await responded).status, 404);
+  assert.equal(cache(worker), undefined);
+  assert.equal(worker.unregistered, true);
+});
+
+// --- storage errors ----------------------------------------------------------------------
+
+test('reading the cache never creates it', async () => {
+  const worker = loadWorker(assetRoutes('a.css'));
+  const { responded } = await dispatch(worker, 'fetch', subresource(asset('a.css')));
+  assert.equal(await (await responded).text(), 'asset a.css');
+  await dispatch(worker, 'fetch', navigation());
+  assert.deepEqual([...worker.caches.keys()], []);
+});
+
+test('a storage error falls back to the network', async () => {
+  const worker = loadWorker({ [SCOPE]: () => page('fresh'), ...assetRoutes('a.css') });
+  worker.storageBroken = true;
+  let { responded, failure } = await dispatch(worker, 'fetch', navigation());
+  assert.equal(failure, undefined);
+  assert.equal(await (await responded).text(), 'fresh');
+  ({ responded, failure } = await dispatch(worker, 'fetch', subresource(asset('a.css'))));
+  assert.equal(failure, undefined);
+  assert.equal(await (await responded).text(), 'asset a.css');
+  assert.ok(worker.warnings.length > 0, 'the storage error is logged');
+});
 
 test('an offline refresh leaves the saved page alone', async () => {
   const worker = loadWorker();

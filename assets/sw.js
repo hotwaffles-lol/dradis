@@ -13,9 +13,7 @@
 //   - Everything else goes to the network untouched.
 //   - Each fresh copy of the page is classified (see classify) and stored, wiped, or ignored.
 //
-// Recovery if a worker or cache goes bad: change CACHE_VERSION (activate deletes the old
-// cache), send Clear-Site-Data: "storage", or, last resort, ship a sw.js that deletes its
-// caches and unregisters itself.
+// Recovery if a worker or cache goes bad: see internal/web/AGENTS.md, "Service worker".
 
 'use strict';
 
@@ -26,6 +24,9 @@ const CACHE_PREFIX = 'dradis-';
 // Response headers set by internal/web (pageCacheHeaders); keep the names in step.
 const OWNER_HEADER = 'Dradis-Cache-Owner';
 const ASSETS_HEADER = 'Dradis-Assets';
+
+// Assets live under <scope>static/ (internal/web's static route); only they are cached.
+const STATIC_DIR = 'static/';
 
 // What to do with a fresh copy of the page.
 const STORE = 'store'; // a page for the cache
@@ -72,7 +73,7 @@ function classify(response, scope) {
 // assetURLs parses the Dradis-Assets header into absolute URLs, keeping only same-origin URLs
 // under <scope>static/, so a bad header can't make the worker cache anything else.
 function assetURLs(header, scope) {
-  const prefix = scope + 'static/';
+  const prefix = scope + STATIC_DIR;
   const urls = [];
   for (const part of (header || '').split(',')) {
     const trimmed = part.trim();
@@ -89,7 +90,7 @@ function assetURLs(header, scope) {
 
 // isAsset reports whether a request URL is one the worker may answer from its cache.
 function isAsset(url, scope) {
-  return url.startsWith(scope + 'static/');
+  return url.startsWith(scope + STATIC_DIR);
 }
 
 // Stores run one at a time: overlapping refreshes (several tabs, a deploy) would otherwise
@@ -171,15 +172,22 @@ async function refresh(scope) {
   await handle(response, scope);
 }
 
-async function savedPage(scope) {
-  const cache = await caches.open(cacheName(scope));
-  return cache.match(scope, { ignoreVary: true });
+// lookup finds request in this scope's cache. caches.match, unlike caches.open, never creates
+// the cache, so a request just after a wipe can't bring back an empty one that nothing would
+// delete. A storage error counts as a miss: a broken cache must not stop DRADIS loading online.
+async function lookup(request, scope) {
+  try {
+    return await caches.match(request, { cacheName: cacheName(scope), ignoreVary: true });
+  } catch (err) {
+    console.warn('DRADIS: could not read the saved copy; using the network.', err);
+    return undefined;
+  }
 }
 
 // navigate answers a navigation to the scope URL. It returns the response to show and a
 // promise for the background work, which the caller hands to waitUntil.
 async function navigate(request, scope) {
-  const saved = await savedPage(scope);
+  const saved = await lookup(scope, scope);
   if (saved) {
     // Exactly as stored, headers (and so its CSP) included.
     return { response: saved, background: refresh(scope) };
@@ -190,9 +198,7 @@ async function navigate(request, scope) {
 }
 
 async function fromCache(request, scope) {
-  const cache = await caches.open(cacheName(scope));
-  const hit = await cache.match(request, { ignoreVary: true });
-  return hit || fetch(request);
+  return (await lookup(request, scope)) || fetch(request);
 }
 
 // Store the page at install, so the next visit is already served from the cache. Take over

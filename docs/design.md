@@ -153,7 +153,11 @@ their plain names with `no-cache` and an ETag (`internal/web/static.go`).
 - A refresh is stored only if it is a plain same-origin 200 HTML page for that URL with both
   headers. 401 or a redirect means "not signed in": the stored copy is wiped. 404 or 410
   means DRADIS has moved: the cache is wiped and the worker unregisters itself. Anything else
-  (5xx, 421, offline) leaves the saved page alone.
+  (5xx, 421, offline) leaves the saved page alone. So a hostname DRADIS no longer answers to,
+  but which still reaches it (421), keeps showing its last saved page until the browser's
+  site data is cleared.
+- A cache that can't be read (storage errors) counts as empty: the request goes to the
+  network.
 - Stores run one at a time, in an order that leaves a usable cache if interrupted: wipe on an
   owner change, add missing assets (all or nothing), put the page, prune unlisted assets.
 - The cache is named after the version and the scope, so DRADIS instances on one host, and
@@ -476,6 +480,7 @@ file while the server runs is not safe in WAL mode.
 | iOS clears offline data for home-screen apps unused for weeks, and Safari tabs clear a site's storage (worker and cache) after about 7 days of browsing without a visit | Page still loads from the server and the cache rebuilds. Tested on an iPhone in chunk 2. |
 | Passkeys in iPhone home-screen apps (separate cookies, quirks) | Test on a real device in chunk 3 before building on top. |
 | Cached page shows stale widgets after editing on another device | The background refresh saves the new page for the next visit; widget refresh (chunk 4) updates the page on screen within seconds. |
+| A reverse proxy answers 404 while DRADIS restarts (Traefik with Docker does) | The worker reads that as "DRADIS has moved": it deletes the offline copy and unregisters. The next online visit registers it and saves the page again. Accepted; noted for chunk 8's deployment docs. |
 | Cached page shown to the wrong user on a shared device | The cache is wiped on sign-in and sign-out (chunk 3) and when a refresh says "not signed in". The owner tag is only a backstop: it is compared after the saved page is already on screen. See "Cache ownership". |
 | Widget contract fixed before plugins prove it wrong | Unstable until chunk 9, versioned after. |
 | Self-hosters misconfigure (network mode exposed, no HTTPS) | Host/Origin checks, startup warnings, documented safe setups. |

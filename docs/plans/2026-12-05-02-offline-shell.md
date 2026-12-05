@@ -297,10 +297,12 @@ Each task updates the documentation its change makes wrong, in the same commit.
       Differed from the plan: the deploy, cache-name bump and removal checks were run once, in
       Chrome at the root path, not in every browser at both base paths. They exercise the
       worker's own logic, which is the same in every engine, and the JS tests cover it.
-- [ ] 9. Finish: `README.md` (installing on iPhone, HTTPS needed for offline, removing a test
+- [x] 9. Finish: `README.md` (installing on iPhone, HTTPS needed for offline, removing a test
       worker), carried-over items in `docs/plans/README.md`, code review, Outcome, status table
       (simple)
       Verify: `make check` passes; review findings fixed or recorded.
+      Decided during the task: the review's fixes (Outcome) were agreed with the maintainer
+      before they were made, as one of them changed `sw.js`.
 
 ### Manual checklist (task 8)
 
@@ -416,3 +418,42 @@ Known limits, recorded:
   keep the manifest read at install time.
 - Offline, the worker logs "page refresh failed (offline?)" as a warning: expected.
 - After DRADIS is removed, the browser's own `sw.js` update check logs a 404: expected.
+
+### Code review (task 9)
+
+An independent review of the whole branch found nothing blocking and ten minor findings.
+
+Fixed:
+
+- Reading the cache could fail a request while online (a storage error had no fallback), and
+  `caches.open` recreated an empty cache for a request arriving just after a wipe. Reads now
+  go through `caches.match` with the cache name, which never creates one, and a storage error
+  counts as a miss (`lookup` in `sw.js`; two new tests, each break caught).
+- Test gaps: a 404 with nothing saved (shown, and the worker unregisters); `Dradis-Assets`
+  absent from the worker script and the manifest.
+- Named literals: `STATIC_DIR` in `sw.js`, `cacheNever` (`no-store`) in Go.
+- Docs: a proxy's own 404 while DRADIS restarts deletes the offline copy (design Risks); an
+  old hostname answered with 421 keeps its saved page (design, README); the
+  `Clear-Site-Data` lever is untested and must ride on a response loaded from the network
+  (`internal/web/AGENTS.md`); README's removal wording.
+
+Carried over (`docs/plans/README.md`): `apple-mobile-web-app-title` follows the page title
+(chunk 3); two workers can write one cache at once when `sw.js` changes without a
+`CACHE_VERSION` bump (chunk 3, with the generation counter); the proxy 404 (chunk 8).
+
+Known limits, accepted:
+
+- A background refresh prunes the previous page's assets while that page may still be on
+  screen. Assets in `<head>` load long before, so only late requests are exposed: Add to
+  Home Screen on an old page after an icon change gets a 404 for the icon and iOS uses a
+  screenshot.
+- The JS tests run at the `/dradis/` scope only. The URL logic is plain string prefixing,
+  the same at the root; the Go tests and task 8 cover both base paths.
+
+### Summary
+
+The goal is met: DRADIS opens instantly from its saved page and works offline at the root
+and under a sub-path, in Chrome, Safari and Firefox and as an iPhone home-screen app, with
+Trusted Types enforced. Two things took longer than planned: getting `tailscale serve`
+reachable (nginx on 443, then a tailnet grant), and enabling Actions on the new repo before
+CI could run.

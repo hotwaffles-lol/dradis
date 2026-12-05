@@ -26,6 +26,8 @@ const hashLen = 12
 const (
 	cacheImmutable  = "public, max-age=31536000, immutable"
 	cacheRevalidate = "no-cache"
+	// cacheNever is for pages: see pageCacheHeaders.
+	cacheNever = "no-store"
 )
 
 // staticName limits static file names to URL-safe characters, so their URLs never need

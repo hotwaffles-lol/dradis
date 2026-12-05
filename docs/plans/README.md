@@ -10,7 +10,7 @@ Start here when picking up work. The chunks themselves are defined in
 | 1 | Skeleton | **Done** (2026-12-05), merged to `main` | [`2026-12-03-01-skeleton.md`](2026-12-03-01-skeleton.md) |
 | 1b | Review fixes | **Done** (2026-12-05), merged to `main` | [`2026-12-05-01b-review-fixes.md`](2026-12-05-01b-review-fixes.md) |
 | 1c | Go conventions and enforcement | **Done** (2026-12-05), merged to `main` | [`2026-12-05-01c-conventions.md`](2026-12-05-01c-conventions.md) |
-| 2 | Offline shell | **In progress** | [`2026-12-05-02-offline-shell.md`](2026-12-05-02-offline-shell.md) |
+| 2 | Offline shell | **Done** (2026-12-05) | [`2026-12-05-02-offline-shell.md`](2026-12-05-02-offline-shell.md) |
 | 3 | Users and passkey login | Not started | |
 | 4 | Widget contract and layout | Not started | |
 | 5 | Bookmarks widget | Not started | |
@@ -56,17 +56,35 @@ remove it from here.
 - **Hijacked connections and `Recover`**: after a handler hijacks the connection and then
   panics, `Recover` tries to write a 500 to it. No handler hijacks today (WebSockets would).
 
-### For chunk 2 to settle while planning
+### From chunk 2
 
-- **Cache ownership needs a user ID, but users arrive in chunk 3.** The design tags the
-  cached page with the user who rendered it and wipes it on sign-out or user change. Decide
-  how chunk 2 builds this before users exist (e.g. a fixed owner ID now, with the wipe hooks
-  wired up in chunk 3) and record the decision.
-- **First JavaScript.** Chunk 2 adds `sw.js` and `app.js`. Hard rule 2 calls for Trusted
-  Types in the CSP (`require-trusted-types-for 'script'`) once there is JS; the CSP change
-  needs a design doc update and a test (see `internal/web/middleware.go`). The policy test
-  already scans `.js` files for HTML sinks.
-- **Content-hashed static assets** and their cache headers (design, "Page load"). Today
-  `/static/` has no `Cache-Control` and pages have none either.
-- **Service worker scope is the base path** (design, "Base URL and sub-paths"), so all of it
-  must be tested at the root and under `/dradis`, like chunk 1's routes.
+- **Wiping the cached page on sign-in and sign-out** (chunk 3): build the decision recorded
+  in the chunk 2 plan's Decisions: sign-in and sign-out responses send
+  `Clear-Site-Data: "storage"` (check Safari's support on a device; fall back to a message to
+  the worker), and replace the fixed `owner` tag in `pageCacheHeaders` with an opaque per-user
+  value, never the raw user ID.
+- **The "not signed in" notice** (chunk 3): a 401 or redirect from the home URL already wipes
+  the stored copy (`assets/sw.js`, `classify`); the page on screen stays, and chunk 3 adds the
+  notice the design describes.
+- **A refresh that started before a wipe must not store its page afterwards** (chunk 3). Today
+  a slow refresh that began signed in can finish after the wipe and store the old user's page.
+  A generation counter in the worker, bumped on each wipe and checked before storing, closes
+  it within one worker. It doesn't cover two workers: when `sw.js` changes without a
+  `CACHE_VERSION` bump, the old and the new worker can write the same cache at once (the
+  store queue is per worker). Bump `CACHE_VERSION` with every `sw.js` change, or coordinate
+  through the cache itself.
+- **One Trusted Types policy name** (chunk 4): the CSP allows only `trusted-types dradis`,
+  with no duplicates, and `assets/static/app.js` creates that policy. Widget code that needs a
+  trusted value must go through one shared module, or the CSP must name a new policy (a
+  design change, not a quick fix).
+- **`apple-mobile-web-app-title` comes from the page title** (`assets/templates/layout.html`)
+  (chunk 3): right while the home page is the only page, but adding a "Sign in" page to the
+  home screen would label the icon "Sign in". Fill it from `appName` instead (`newPage`).
+- **The manifest stays unauthenticated** (chunk 3): browsers fetch `manifest.webmanifest`
+  without cookies, so it must never need a session or carry anything personal.
+- **A proxy's 404 deletes the offline copy** (chunk 8): a reverse proxy that answers 404
+  while DRADIS restarts (Traefik with the Docker provider) makes the worker unregister (design,
+  Risks). Say so in the deployment docs, and prefer setups that answer 502/503 instead.
+- **`/static/` is build-time files only** (chunks 5 and 6): favicons, preview images and any
+  other user-supplied content must never be served from there, because the worker caches
+  `/static/` URLs and they are served as immutable. See `internal/web/AGENTS.md`.

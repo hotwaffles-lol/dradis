@@ -51,7 +51,24 @@ Behind a reverse proxy, pass the path through unchanged (don't strip `/dradis`).
 shares its origin with everything else on that host; see "Base URL and sub-paths" in the
 design doc before choosing it.
 
-Away from localhost, browsers only allow offline support and passkeys over HTTPS.
+### Offline and the home screen
+
+DRADIS keeps a copy of its home page in the browser (a service worker), so it opens instantly
+and still opens with no connection. Each visit shows the saved copy and fetches a fresh one
+for next time.
+
+- **HTTPS is needed** away from localhost: browsers only run service workers (and, later,
+  passkeys) on `https://` or on `localhost`/`127.0.0.1`. Over plain `http://` to another
+  address DRADIS still works, just not offline.
+- **On an iPhone or iPad:** open DRADIS in Safari, then Share > Add to Home Screen. It opens
+  full-screen and works offline once it has loaded online. iOS may clear the saved copy of an
+  app or site that hasn't been used for a while; it rebuilds on the next online visit.
+- **Removing it from a browser** (after trying DRADIS at a test address, say): delete the
+  site's data. Chrome: DevTools > Application > Storage > Clear site data. Safari: Settings >
+  Privacy > Manage Website Data. Firefox: Settings > Privacy & Security > Cookies and Site
+  Data > Manage Data. If an address starts returning 404 or 410 (DRADIS moved to another
+  path or host), the saved copy deletes itself on the next visit there. An old hostname that
+  still reaches DRADIS gets a 421 instead, which keeps the saved copy: clear it by hand.
 
 ## Develop
 

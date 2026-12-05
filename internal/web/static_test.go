@@ -184,6 +184,7 @@ func TestServiceWorkerScript(t *testing.T) {
 			"Content-Security-Policy": contentSecurityPolicy,
 			"Service-Worker-Allowed":  "",
 			headerCacheOwner:          "",
+			headerAssets:              "",
 		}
 		for name, value := range want {
 			if got := rec.Header().Get(name); got != value {
