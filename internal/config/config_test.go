@@ -221,8 +221,8 @@ func TestLoadBaseURLSubPath(t *testing.T) {
 	}
 }
 
-// On loopback, DRADIS is reached directly, so the base URL's port must be the one it listens
-// on; otherwise every request fails the Host check with 421.
+// When DRADIS listens on loopback and the base URL is plain http on loopback, browsers reach it
+// directly, so the ports must match; otherwise every request fails the Host check with 421.
 func TestWarningsForPortMismatch(t *testing.T) {
 	tests := []struct {
 		listen, baseURL string
@@ -233,11 +233,15 @@ func TestWarningsForPortMismatch(t *testing.T) {
 		{"127.0.0.1:9090", "http://localhost:9090", false},
 		{"[::1]:9090", "http://[::1]:9090/dradis", false},
 		{"127.0.0.1:80", "http://127.0.0.1", false},
+		// https means a proxy in front (DRADIS has no TLS): any port is fine.
 		{"127.0.0.1:443", "https://localhost", false},
+		{"127.0.0.1:80", "https://localhost", false},
+		// Listening on all interfaces may be Docker mapping another host port: no warning.
+		{"0.0.0.0:8080", "http://localhost:3000", false},
+		{":8080", "http://localhost:3000", false},
 		{"127.0.0.1:9090", "http://127.0.0.1:8080", true},
 		{"127.0.0.1:9090", "http://localhost:8080", true},
 		{"127.0.0.1:9090", "http://127.0.0.1", true},
-		{"127.0.0.1:80", "https://localhost", true},
 		// A non-loopback base URL may be a proxy in front, on any port: no warning.
 		{"127.0.0.1:9090", "https://dradis.example", false},
 		{"127.0.0.1:9090", "https://dradis.example:8443", false},

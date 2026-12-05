@@ -8,7 +8,7 @@ Start here when picking up work. The chunks themselves are defined in
 | # | Chunk | Status | Plan |
 |---|---|---|---|
 | 1 | Skeleton | **Done** (2026-12-05), merged to `main` | [`2026-12-03-01-skeleton.md`](2026-12-03-01-skeleton.md) |
-| 1b | Review fixes | **In progress** | [`2026-12-05-01b-review-fixes.md`](2026-12-05-01b-review-fixes.md) |
+| 1b | Review fixes | **Done** (2026-12-05), awaiting merge to `main` | [`2026-12-05-01b-review-fixes.md`](2026-12-05-01b-review-fixes.md) |
 | 2 | Offline shell | **Next.** No plan yet | |
 | 3 | Users and passkey login | Not started | |
 | 4 | Widget contract and layout | Not started | |
@@ -39,6 +39,21 @@ Update this table in the same commit that changes a chunk's state.
 
 Open items from earlier chunks. Fold each into a plan (or reject it, with a reason) and then
 remove it from here.
+
+### From chunk 1b's review
+
+- **No request log line when a connection is aborted** (`internal/logging/logging.go`):
+  `Requests` logs after `next` returns, so a re-panic of `http.ErrAbortHandler` (deliberate
+  abort, or a panic after the response started) skips it. The "handler panicked" line still
+  appears for panics. Fix by logging in a `defer` if it matters.
+- **`/healthz` waits on the single write connection** (`internal/store/store.go`, `Ping`):
+  a write transaction longer than the 2 s health timeout (a slow migration, say) makes the
+  health check return 503. Decide whether that's the wanted signal before chunk 8's
+  container health check.
+- **`make vuln` in CI** turns a PR red when a new vulnerability is published or the
+  vulnerability database is unreachable. Policy choice; revisit if it gets noisy.
+- **Hijacked connections and `Recover`**: after a handler hijacks the connection and then
+  panics, `Recover` tries to write a 500 to it. No handler hijacks today (WebSockets would).
 
 ### For chunk 2 to settle while planning
 

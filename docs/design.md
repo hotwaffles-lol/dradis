@@ -296,7 +296,8 @@ history.
   before an error can reach a log.
 - **Server internals:** `net/http`'s own error log (which quotes client addresses and panic
   values) is replaced by one fixed message. Handler panics are recovered by middleware and
-  logged with the route and stack trace, never the panic value. Template render failures log
+  logged with the route and the stack's function names and lines: never the panic value or
+  argument values. Template render failures log
   only the template name, because execution errors can quote page data.
 - **Format:** JSON lines on stderr, timestamps in UTC.
 - **Canary test:** every request flow runs with distinctive canary values; the build fails if

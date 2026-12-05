@@ -91,22 +91,27 @@ func (c Config) Warnings() []string {
 			"browsers only allow offline support and passkeys over https (or on localhost)")
 	}
 	if c.listenPortMismatch() {
-		warnings = append(warnings, envBaseURL+" is on this machine but its port isn't "+
-			envListen+"'s port, so every request will be rejected (421)")
+		warnings = append(warnings, envBaseURL+"'s port isn't "+envListen+"'s port; unless "+
+			"something forwards between them, every request will be rejected (421)")
 	}
 	return warnings
 }
 
-// listenPortMismatch reports a loopback base URL whose port differs from the listen port.
-// Browsers on this machine connect straight to DRADIS, so the ports must match. A
-// non-loopback base URL may be a reverse proxy on any port, so it isn't checked.
+// listenPortMismatch reports the one case where a port mismatch is almost certainly a
+// mistake: DRADIS listens on loopback and the base URL is plain http on loopback, so browsers
+// on this machine connect straight to it. Anything else may have something in between on
+// another port: an https base URL means a reverse proxy (DRADIS has no TLS), and listening
+// on all interfaces may mean Docker mapping a different host port.
 func (c Config) listenPortMismatch() bool {
-	if !isLoopbackHost(c.BaseURL.Hostname()) {
+	if c.BaseURL.Scheme != "http" || !isLoopbackHost(c.BaseURL.Hostname()) {
 		return false
 	}
-	_, listenPort, err := net.SplitHostPort(c.ListenAddr)
+	listenHost, listenPort, err := net.SplitHostPort(c.ListenAddr)
 	if err != nil {
 		return false // parseListen already rejected it; Load can't produce this
+	}
+	if !isLoopbackHost(listenHost) {
+		return false
 	}
 	basePort := c.BaseURL.Port()
 	if basePort == "" {

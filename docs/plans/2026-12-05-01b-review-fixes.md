@@ -187,3 +187,30 @@ Agreed with the maintainer on 2026-12-05:
 ## Open questions
 
 None.
+
+## Outcome (2026-12-05)
+
+Done: all seven tasks checked; goal met. `make check`, `make build-nocgo` and `make vuln` pass
+locally. CI still hasn't run (the repo isn't on GitHub yet).
+
+- **Grew beyond the original plan:** the five chunk 1 carry-overs (task 7, agreed at plan
+  approval); the body limit split into `CapBody` and `RejectLargeBody`; `serveHTTP` split out
+  of `serve`.
+- **Code review** found nothing blocking. Fixed:
+  - The port-mismatch warning fired wrongly behind Docker port mapping and for https base
+    URLs (which always mean a proxy). It now warns only when DRADIS listens on loopback and
+    the base URL is plain http on loopback, and the message no longer claims certainty.
+  - A handler that flushed and then panicked got "Internal server error" appended to a 200:
+    `http.ResponseController` flushed past the start tracker via `Unwrap`. The tracker now
+    implements `FlushError`.
+  - `debug.Stack()` in the panic log printed argument words, and numeric arguments passed on
+    the stack appear there as real values (hard rule 4). The log now has function names and
+    file:line only; a test panics through a function taking an array and was confirmed to
+    fail with `debug.Stack()` restored. (Register arguments print as stale `0x...?` words,
+    so the first version of that test proved nothing; caught by its break.)
+  - Recorded for later in `docs/plans/README.md`: no request log line on aborted
+    connections, `/healthz` waiting behind a long write, `make vuln` failing CI on new
+    advisories, `Recover` and hijacked connections.
+- **Lessons:** a break that isn't caught means the test is wrong, not that the code is right:
+  twice this chunk (the data path test, the stack-arguments test) the first test passed with
+  the code broken.
